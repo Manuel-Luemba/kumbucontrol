@@ -23,8 +23,9 @@ const produtos = ref([])
 const categorias = ref([])
 const vendas = ref([])
 const equipa = ref([])
-const caixaStatus = ref({ aberto: false, sessao: null })
+const caixaStatus = ref(null) // null enquanto carrega da API para não piscar
 const resumoDono = ref(null)
+const carregandoInicial = ref(true)
 const carrinho = ref([])
 
 // Modais
@@ -64,6 +65,7 @@ const carregarDados = async (tentativas = 3) => {
   if (!usuarioLogado.value) return
 
   try {
+    carregandoInicial.value = true
     const chamadas = [
       axios.get('/api/produtos'),
       axios.get('/api/categorias'),
@@ -92,6 +94,8 @@ const carregarDados = async (tentativas = 3) => {
     if (tentativas > 1) {
       setTimeout(() => carregarDados(tentativas - 1), 1500)
     }
+  } finally {
+    carregandoInicial.value = false
   }
 }
 
@@ -398,9 +402,15 @@ const abrirCancelamento = (venda) => {
     <!-- Conteúdo Principal Dinâmico por Aba -->
     <main class="flex-1">
       
+      <!-- Indicador de Carregamento Inicial -->
+      <div v-if="carregandoInicial && !caixaStatus" class="flex flex-col items-center justify-center py-24 text-slate-500">
+        <div class="w-8 h-8 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin mb-3"></div>
+        <p class="text-xs font-semibold">A carregar dados da loja...</p>
+      </div>
+
       <!-- 1. Balcão / POS -->
       <PosView 
-        v-if="currentTab === 'pos'"
+        v-else-if="currentTab === 'pos'"
         :produtos="produtos"
         :caixaStatus="caixaStatus"
         :carrinho="carrinho"
