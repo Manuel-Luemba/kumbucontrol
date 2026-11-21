@@ -3,10 +3,11 @@ import { computed } from 'vue'
 
 const props = defineProps({
   resumoDono: Object,
+  equipa: Array,
   loading: Boolean
 })
 
-const emit = defineEmits(['atualizar', 'abrir-talao', 'abrir-cancelamento'])
+const emit = defineEmits(['atualizar', 'abrir-talao', 'abrir-cancelamento', 'abrir-modal-operador'])
 
 const formatKz = (val) => {
   return Number(val || 0).toLocaleString('pt-AO') + ' Kz'
@@ -23,6 +24,9 @@ const formatKz = (val) => {
           <span class="text-xs font-black uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
             Dono & Auditoria
           </span>
+          <span class="text-xs font-black px-2 py-0.5 rounded bg-blue-500/10 text-blue-400 border border-blue-500/20">
+            {{ resumoDono?.plano || 'Plano' }}
+          </span>
           <h2 class="text-lg font-black text-white">{{ resumoDono?.empresa || 'Minha Loja' }}</h2>
         </div>
         <p class="text-xs text-slate-400 mt-1 flex items-center gap-1.5">
@@ -31,13 +35,22 @@ const formatKz = (val) => {
         </p>
       </div>
 
-      <button 
-        @click="emit('atualizar')" 
-        :disabled="loading"
-        class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 rounded-xl transition-all border border-slate-700 flex items-center gap-1.5"
-      >
-        <span>🔄</span> {{ loading ? 'A Carregar...' : 'Atualizar Dados' }}
-      </button>
+      <div class="flex items-center gap-2">
+        <button 
+          @click="emit('abrir-modal-operador')" 
+          class="px-3.5 py-2 bg-blue-600 hover:bg-blue-500 text-xs font-bold text-white rounded-xl transition-all shadow-lg shadow-blue-600/20 flex items-center gap-1.5 active:scale-95"
+        >
+          <span>👤</span> + Adicionar Caixa
+        </button>
+
+        <button 
+          @click="emit('atualizar')" 
+          :disabled="loading"
+          class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 rounded-xl transition-all border border-slate-700 flex items-center gap-1.5"
+        >
+          <span>🔄</span> {{ loading ? 'A Carregar...' : 'Atualizar Dados' }}
+        </button>
+      </div>
     </div>
 
     <!-- Cards de Métricas Principais (4 Colunas) -->
@@ -79,14 +92,14 @@ const formatKz = (val) => {
         </div>
       </div>
 
-      <!-- Alertas de Stock Crítico -->
+      <!-- Limite de Caixas / Utilizadores -->
       <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 relative overflow-hidden">
-        <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Stock Crítico</span>
-        <div class="text-xl sm:text-2xl font-black mt-1.5" :class="(resumoDono?.produtos_criticos?.length || 0) > 0 ? 'text-rose-400' : 'text-slate-400'">
-          {{ resumoDono?.produtos_criticos?.length || 0 }} produtos
+        <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Equipa & Caixas</span>
+        <div class="text-xl sm:text-2xl font-black text-blue-400 mt-1.5">
+          {{ resumoDono?.total_usuarios || 1 }} / {{ resumoDono?.max_usuarios || 2 }}
         </div>
         <div class="text-[11px] text-slate-500 mt-1">
-          Abaixo do stock mínimo
+          Utilizadores permitidos no plano
         </div>
       </div>
 
@@ -222,6 +235,50 @@ const formatKz = (val) => {
         </div>
       </div>
 
+    </div>
+
+    <!-- SEÇÃO: GESTÃO DE EQUIPA (CAIXAS DA LOJA) -->
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+        <div>
+          <h3 class="font-black text-sm text-white flex items-center gap-2">
+            <span>👥</span> Equipa de Operadores & Caixas da Loja
+          </h3>
+          <p class="text-xs text-slate-400">
+            Controlo de acessos individuais para auditoria anti-roubo de cada operador
+          </p>
+        </div>
+        <button 
+          @click="emit('abrir-modal-operador')"
+          class="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-xs font-bold text-white rounded-xl transition-all"
+        >
+          + Novo Caixa
+        </button>
+      </div>
+
+      <div class="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        <div 
+          v-for="op in equipa" 
+          :key="op.id"
+          class="bg-slate-950 p-3.5 rounded-xl border border-slate-800 flex items-center justify-between"
+        >
+          <div class="flex items-center gap-2.5">
+            <div class="w-8 h-8 rounded-lg bg-slate-800 flex items-center justify-center font-bold text-xs text-slate-300">
+              {{ op.first_name[0] }}
+            </div>
+            <div>
+              <div class="text-xs font-bold text-white">{{ op.first_name }} {{ op.last_name }}</div>
+              <div class="text-[10px] text-slate-500 font-mono">@{{ op.username }}</div>
+            </div>
+          </div>
+          <span 
+            class="text-[10px] uppercase font-bold px-2 py-0.5 rounded-full"
+            :class="op.cargo === 'DONO' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'bg-blue-500/10 text-blue-400 border border-blue-500/20'"
+          >
+            {{ op.cargo }}
+          </span>
+        </div>
+      </div>
     </div>
 
     <!-- SEÇÃO: EXTRATO DE VENDAS RECENTES COM AÇÃO DE CANCELAMENTO PELO DONO -->

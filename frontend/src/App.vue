@@ -3,6 +3,7 @@ import { ref, onMounted } from 'vue'
 import axios from 'axios'
 
 import Navbar from './components/Navbar.vue'
+import LoginView from './components/LoginView.vue'
 import PosView from './components/PosView.vue'
 import HistoricoVendasView from './components/HistoricoVendasView.vue'
 import DonoDashboard from './components/DonoDashboard.vue'
@@ -12,11 +13,16 @@ import ReciboModal from './components/ReciboModal.vue'
 import CancelarVendaModal from './components/CancelarVendaModal.vue'
 import SangriaModal from './components/SangriaModal.vue'
 import NovoProdutoModal from './components/NovoProdutoModal.vue'
+import NovoOperadorModal from './components/NovoOperadorModal.vue'
+
+// Sessão do Utilizador
+const usuarioLogado = ref(null)
 
 const currentTab = ref('pos') // 'pos', 'vendas', 'dashboard'
 const produtos = ref([])
 const categorias = ref([])
 const vendas = ref([])
+const equipa = ref([])
 const caixaStatus = ref({ aberto: false, sessao: null })
 const resumoDono = ref(null)
 const carrinho = ref([])
@@ -28,6 +34,7 @@ const isReciboOpen = ref(false)
 const isCancelarOpen = ref(false)
 const isSangriaOpen = ref(false)
 const isNovoProdutoOpen = ref(false)
+const isNovoOperadorOpen = ref(false)
 
 const vendaSelecionada = ref(null)
 const notificacaoSucesso = ref(null)
@@ -37,20 +44,49 @@ const formatKz = (val) => {
   return Number(val || 0).toLocaleString('pt-AO') + ' Kz'
 }
 
-const carregarDados = async (tentativas = 5) => {
+// Inicializar Sessão
+const inicializarSessao = () => {
+  const userJson = localStorage.getItem('kumbu_user')
+  const token = localStorage.getItem('kumbu_token')
+  if (userJson && token) {
+    try {
+      usuarioLogado.value = JSON.parse(userJson)
+    } catch (e) {
+      usuarioLogado.value = null
+    }
+  } else {
+    usuarioLogado.value = null
+  }
+}
+
+// Carregar Dados da Empresa do Utilizador Autenticado
+const carregarDados = async (tentativas = 3) => {
+  if (!usuarioLogado.value) return
+
   try {
-    const [resProds, resCats, resCaixa, resDono, resVendas] = await Promise.all([
+    const chamadas = [
       axios.get('/api/produtos'),
       axios.get('/api/categorias'),
       axios.get('/api/caixa/atual'),
-      axios.get('/api/dashboard/resumo'),
       axios.get('/api/vendas?limite=100')
-    ])
+    ]
+
+    // Se for DONO, também carrega resumo financeiro e lista da equipa
+    if (usuarioLogado.value.cargo === 'DONO') {
+      chamadas.push(axios.get('/api/dashboard/resumo'))
+      chamadas.push(axios.get('/api/equipa'))
+    }
+
+    const [resProds, resCats, resCaixa, resVendas, resDono, resEquipa] = await Promise.all(chamadas)
+    
     produtos.value = resProds.data
     categorias.value = resCats.data
     caixaStatus.value = resCaixa.data
-    resumoDono.value = resDono.data
     vendas.value = resVendas.data
+
+    if (resDono) resumoDono.value = resDono.data
+    if (resEquipa) equipa.value = resEquipa.data
+
   } catch (err) {
     console.error('Erro ao conectar com KumbuControl API:', err)
     if (tentativas > 1) {
@@ -60,8 +96,30 @@ const carregarDados = async (tentativas = 5) => {
 }
 
 onMounted(() => {
-  carregarDados()
+  inicializarSessao()
+  if (usuarioLogado.value) {
+    carregarDados()
+  }
+
+  window.addEventListener('kumbu_auth_expired', () => {
+    usuarioLogado.value = null
+  })
 })
+
+const onLoginSucesso = (usuario) => {
+  usuarioLogado.value = usuario
+  currentTab.value = 'pos'
+  carregarDados()
+}
+
+const fazerLogout = () => {
+  localStorage.removeItem('kumbu_token')
+  localStorage.removeItem('kumbu_user')
+  usuarioLogado.value = null
+  produtos.value = []
+  carrinho.value = []
+  vendas.value = []
+}
 
 // Gestão do Carrinho
 const adicionarAoCarrinho = (produto) => {
@@ -188,7 +246,7 @@ const confirmarAbastecimento = async (dadosStock) => {
   }
 }
 
-// Registar Sangria / Saída de Dinheiro
+// Registar Sangria
 const confirmarSangria = async (dadosSangria) => {
   try {
     loadingAcao.value = true
@@ -263,6 +321,26 @@ const salvarCategoria = async (dadosCat) => {
   }
 }
 
+// Cadastrar Novo Operador (com validação de limite)
+const cadastrarNovoOperador = async (dadosOp) => {
+  try {
+    loadingAcao.value = true
+    const res = await axios.post('/api/equipa', dadosOp)
+    if (res.data.erro) {
+      alert(res.data.erro)
+      return
+    }
+    isNovoOperadorOpen.value = false
+    alert(res.data.mensagem)
+    await carregarDados()
+  } catch (err) {
+    const msg = err.response?.data?.erro || 'Erro ao cadastrar operador.'
+    alert(msg)
+  } finally {
+    loadingAcao.value = false
+  }
+}
+
 // Handlers de Modais de Vendas
 const abrirTalao = (venda) => {
   vendaSelecionada.value = venda
@@ -276,16 +354,22 @@ const abrirCancelamento = (venda) => {
 </script>
 
 <template>
-  <div class="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans">
+  <!-- ECRÃ DE LOGIN OBRIGATÓRIO SE NÃO ESTIVER AUTENTICADO -->
+  <LoginView v-if="!usuarioLogado" @login-sucesso="onLoginSucesso" />
+
+  <!-- APLICAÇÃO PRINCIPAL (SE ESTIVER AUTENTICADO) -->
+  <div v-else class="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans">
     
     <!-- Navbar Superior -->
     <Navbar 
       :currentTab="currentTab"
       :caixaStatus="caixaStatus"
+      :usuarioLogado="usuarioLogado"
       :totalItensCarrinho="carrinho.length"
       @change-tab="tab => currentTab = tab"
       @open-fecho="isFechoOpen = true"
       @open-sangria="isSangriaOpen = true"
+      @logout="fazerLogout"
     />
 
     <!-- Toast de Notificação de Venda Concluída -->
@@ -342,14 +426,16 @@ const abrirCancelamento = (venda) => {
         @abrir-cancelamento="abrirCancelamento"
       />
 
-      <!-- 3. Dashboard do Dono & Auditoria -->
+      <!-- 3. Dashboard do Dono & Auditoria (Apenas se for DONO) -->
       <DonoDashboard 
-        v-else-if="currentTab === 'dashboard'"
+        v-else-if="currentTab === 'dashboard' && usuarioLogado.cargo === 'DONO'"
         :resumoDono="resumoDono"
+        :equipa="equipa"
         :loading="loadingAcao"
         @atualizar="carregarDados"
         @abrir-talao="abrirTalao"
         @abrir-cancelamento="abrirCancelamento"
+        @abrir-modal-operador="isNovoOperadorOpen = true"
       />
 
     </main>
@@ -371,8 +457,8 @@ const abrirCancelamento = (venda) => {
     <ReciboModal 
       :isOpen="isReciboOpen"
       :venda="vendaSelecionada"
-      :empresaNome="resumoDono?.empresa || 'KumbuControl - Luanda'"
-      :empresaTelefone="resumoDono?.telefone_dono || '+244 923 000 000'"
+      :empresaNome="usuarioLogado?.empresa_nome || 'KumbuControl - Luanda'"
+      :empresaTelefone="usuarioLogado?.telefone_dono || '+244 923 000 000'"
       @close="isReciboOpen = false"
     />
 
@@ -398,6 +484,15 @@ const abrirCancelamento = (venda) => {
       @close="isNovoProdutoOpen = false"
       @salvar-produto="salvarProduto"
       @salvar-categoria="salvarCategoria"
+    />
+
+    <NovoOperadorModal 
+      :isOpen="isNovoOperadorOpen"
+      :loading="loadingAcao"
+      :limiteUsuarios="usuarioLogado?.max_usuarios || 2"
+      :totalUsuarios="usuarioLogado?.total_usuarios || 1"
+      @close="isNovoOperadorOpen = false"
+      @cadastrar-operador="cadastrarNovoOperador"
     />
 
   </div>

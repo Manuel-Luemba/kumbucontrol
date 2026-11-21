@@ -4,6 +4,7 @@ from decimal import Decimal
 from django.utils import timezone
 from django.db import transaction, models
 from django.shortcuts import get_object_or_404
+from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
 from collections import defaultdict
 
@@ -11,15 +12,58 @@ from apps.empresas.models import Empresa, PerfilUsuario
 from apps.inventario.models import Categoria, Produto, MovimentoStock
 from apps.vendas.models import SessaoCaixa, Venda, ItemVenda, SangriaCaixa
 from apps.notificacoes.whatsapp import notificar_fecho_cego, notificar_venda_cancelada, notificar_sangria
+from core.auth import AuthBearer, gerar_token_jwt
+
+auth_bearer = AuthBearer()
 
 api = NinjaAPI(
     title="KumbuControl API",
-    version="1.0.0",
-    description="Sistema de Controlo de Caixa, Anti-Roubo e Gestão de Stock para Angola"
+    version="2.0.0",
+    description="Sistema Multi-tenant de Controlo de Caixa, Anti-Roubo e Gestão de Stock para Angola"
 )
 
 # -------------------------------------------------------------
-# SCHEMAS
+# SCHEMAS DE AUTENTICAÇÃO E GESTÃO DE EQUIPA
+# -------------------------------------------------------------
+
+class LoginSchema(Schema):
+    username: str
+    password: str
+
+class PerfilOutSchema(Schema):
+    id: int
+    username: str
+    first_name: str
+    last_name: str
+    cargo: str
+    empresa_id: Optional[int] = None
+    empresa_nome: Optional[str] = None
+    telefone_dono: Optional[str] = None
+    plano: Optional[str] = None
+    max_usuarios: Optional[int] = None
+    total_usuarios: Optional[int] = None
+
+class LoginResponseSchema(Schema):
+    token: str
+    usuario: PerfilOutSchema
+
+class CriarOperadorSchema(Schema):
+    username: str
+    password: str
+    first_name: str
+    last_name: Optional[str] = ""
+    telefone: Optional[str] = None
+
+class OperadorOutSchema(Schema):
+    id: int
+    username: str
+    first_name: str
+    last_name: str
+    cargo: str
+    telefone: Optional[str] = None
+
+# -------------------------------------------------------------
+# SCHEMAS DO NEGÓCIO
 # -------------------------------------------------------------
 
 class CategoriaSchema(Schema):
@@ -110,25 +154,45 @@ class SangriaOut(Schema):
     data_hora: str
 
 # -------------------------------------------------------------
-# AUXILIAR: Obter ou criar Loja padrão para testes do MVP
+# AUXILIARES
 # -------------------------------------------------------------
-def get_current_empresa_and_user():
-    empresa, _ = Empresa.objects.get_or_create(
-        id=1,
-        defaults={
-            "nome": "Loja Principal (KumbuControl Demo)",
-            "telefone_dono": "+244923000000",
-            "endereco": "Talatona / Luanda"
-        }
-    )
-    user, _ = User.objects.get_or_create(
-        username="operador1",
-        defaults={"first_name": "António", "last_name": "Caixa"}
-    )
-    PerfilUsuario.objects.get_or_create(
-        user=user,
-        defaults={"empresa": empresa, "cargo": "OPERADOR"}
-    )
+
+def get_empresa_and_user_from_request(request):
+    """
+    Recupera a empresa e o utilizador autenticado pelo token JWT.
+    Caso não tenha token (ou esteja a rodar em fallback), obtém a empresa default.
+    """
+    user = getattr(request, 'auth_user', None) or getattr(request, 'user', None)
+    empresa = getattr(request, 'auth_empresa', None)
+    
+    if not empresa and user and user.is_authenticated:
+        perfil = PerfilUsuario.objects.filter(user=user).select_related('empresa').first()
+        if perfil:
+            empresa = perfil.empresa
+
+    # Fallback seguro caso não autenticado
+    if not empresa:
+        empresa, _ = Empresa.objects.get_or_create(
+            id=1,
+            defaults={
+                "nome": "Loja Principal (KumbuControl Demo)",
+                "telefone_dono": "+244923000000",
+                "endereco": "Talatona / Luanda",
+                "ativo": True,
+                "plano": "TESTE",
+                "max_usuarios": 5
+            }
+        )
+    if not user or not user.is_authenticated:
+        user, _ = User.objects.get_or_create(
+            username="operador1",
+            defaults={"first_name": "António", "last_name": "Caixa"}
+        )
+        PerfilUsuario.objects.get_or_create(
+            user=user,
+            defaults={"empresa": empresa, "cargo": "OPERADOR"}
+        )
+
     return empresa, user
 
 def serializar_venda(v: Venda) -> dict:
@@ -157,12 +221,142 @@ def serializar_venda(v: Venda) -> dict:
     }
 
 # -------------------------------------------------------------
-# ROTAS: CATEGORIAS & PRODUTOS
+# ROTAS: AUTENTICAÇÃO E PERFIL DO UTILIZADOR
 # -------------------------------------------------------------
 
-@api.get("/categorias", response=List[CategoriaSchema], tags=["Categorias"])
+@api.post("/auth/login", tags=["Autenticação"])
+def login(request, data: LoginSchema):
+    username_clean = data.username.strip()
+    user = authenticate(username=username_clean, password=data.password)
+    
+    if not user:
+        return api.create_response(request, {"erro": "Utilizador ou palavra-passe incorretos."}, status=401)
+    
+    if not user.is_active:
+        return api.create_response(request, {"erro": "Este utilizador está desativado."}, status=403)
+    
+    perfil = PerfilUsuario.objects.filter(user=user).select_related('empresa').first()
+    
+    # Se for utilizador normal, validar empresa
+    if perfil and not perfil.empresa.ativo:
+        return api.create_response(
+            request, 
+            {"erro": f"A conta da loja '{perfil.empresa.nome}' está temporariamente suspensa. Contacte o suporte KumbuControl."}, 
+            status=403
+        )
+    
+    token = gerar_token_jwt(user)
+    
+    empresa = perfil.empresa if perfil else None
+    return {
+        "token": token,
+        "usuario": {
+            "id": user.id,
+            "username": user.username,
+            "first_name": user.first_name or user.username,
+            "last_name": user.last_name or "",
+            "cargo": perfil.cargo if perfil else ("DONO" if user.is_superuser else "OPERADOR"),
+            "empresa_id": empresa.id if empresa else None,
+            "empresa_nome": empresa.nome if empresa else "Administração Global",
+            "telefone_dono": empresa.telefone_dono if empresa else None,
+            "plano": empresa.get_plano_display() if empresa else "SuperAdmin",
+            "max_usuarios": empresa.max_usuarios if empresa else 999,
+            "total_usuarios": empresa.usuarios.count() if empresa else 1
+        }
+    }
+
+@api.get("/auth/me", auth=auth_bearer, tags=["Autenticação"])
+def obter_meu_perfil(request):
+    user = request.auth_user
+    perfil = request.auth_perfil
+    empresa = request.auth_empresa
+    
+    return {
+        "id": user.id,
+        "username": user.username,
+        "first_name": user.first_name or user.username,
+        "last_name": user.last_name or "",
+        "cargo": perfil.cargo if perfil else ("DONO" if user.is_superuser else "OPERADOR"),
+        "empresa_id": empresa.id if empresa else None,
+        "empresa_nome": empresa.nome if empresa else "Administração Global",
+        "telefone_dono": empresa.telefone_dono if empresa else None,
+        "plano": empresa.get_plano_display() if empresa else "SuperAdmin",
+        "max_usuarios": empresa.max_usuarios if empresa else 999,
+        "total_usuarios": empresa.usuarios.count() if empresa else 1
+    }
+
+# -------------------------------------------------------------
+# ROTAS: GESTÃO DE EQUIPA / CONTROLO DE CAIXAS (Por Empresa)
+# -------------------------------------------------------------
+
+@api.get("/equipa", auth=auth_bearer, response=List[OperadorOutSchema], tags=["Equipa"])
+def listar_equipa(request):
+    empresa, user = get_empresa_and_user_from_request(request)
+    perfis = PerfilUsuario.objects.filter(empresa=empresa).select_related('user').order_by('user__username')
+    
+    return [
+        {
+            "id": p.user.id,
+            "username": p.user.username,
+            "first_name": p.user.first_name,
+            "last_name": p.user.last_name,
+            "cargo": p.cargo,
+            "telefone": p.telefone
+        }
+        for p in perfis
+    ]
+
+@api.post("/equipa", auth=auth_bearer, tags=["Equipa"])
+def cadastrar_operador(request, data: CriarOperadorSchema):
+    empresa, user = get_empresa_and_user_from_request(request)
+    
+    # 1. Apenas o DONO pode criar novos operadores
+    perfil_logado = getattr(request, 'auth_perfil', None)
+    if perfil_logado and perfil_logado.cargo != 'DONO' and not user.is_superuser:
+        return api.create_response(request, {"erro": "Apenas o Dono/Administrador da loja pode cadastrar novos operadores."}, status=403)
+    
+    # 2. Validar Limite de Utilizadores do Plano contratado
+    total_atuais = empresa.usuarios.count()
+    if total_atuais >= empresa.max_usuarios:
+        return api.create_response(
+            request,
+            {
+                "erro": f"Limite do plano atingido ({total_atuais}/{empresa.max_usuarios} utilizadores). Contacte a KumbuControl para fazer upgrade de plano e adicionar mais caixas."
+            },
+            status=400
+        )
+    
+    username_clean = data.username.strip().lower()
+    if User.objects.filter(username=username_clean).exists():
+        return api.create_response(request, {"erro": f"O nome de utilizador '{username_clean}' já está em uso."}, status=400)
+    
+    with transaction.atomic():
+        novo_user = User.objects.create_user(
+            username=username_clean,
+            password=data.password,
+            first_name=data.first_name.strip(),
+            last_name=data.last_name.strip() if data.last_name else ""
+        )
+        
+        PerfilUsuario.objects.create(
+            user=novo_user,
+            empresa=empresa,
+            cargo="OPERADOR",
+            telefone=data.telefone.strip() if data.telefone else None
+        )
+
+    return {
+        "sucesso": True,
+        "mensagem": f"Operador '{novo_user.username}' cadastrado com sucesso! ({total_atuais + 1}/{empresa.max_usuarios} caixas em uso)"
+    }
+
+# -------------------------------------------------------------
+# ROTAS: CATEGORIAS & PRODUTOS (Isolados por Empresa)
+# -------------------------------------------------------------
+
+@api.get("/categorias", auth=auth_bearer, response=List[CategoriaSchema], tags=["Categorias"])
 def listar_categorias(request):
-    empresa, _ = get_current_empresa_and_user()
+    empresa, _ = get_empresa_and_user_from_request(request)
     categorias = Categoria.objects.filter(empresa=empresa).order_by("nome")
     return [
         {
@@ -173,9 +367,9 @@ def listar_categorias(request):
         for c in categorias
     ]
 
-@api.post("/categorias", tags=["Categorias"])
+@api.post("/categorias", auth=auth_bearer, tags=["Categorias"])
 def criar_categoria(request, data: CriarCategoriaSchema):
-    empresa, _ = get_current_empresa_and_user()
+    empresa, _ = get_empresa_and_user_from_request(request)
     nome_limpo = data.nome.strip()
     if not nome_limpo:
         return {"erro": "O nome da categoria não pode estar em branco."}
@@ -189,9 +383,9 @@ def criar_categoria(request, data: CriarCategoriaSchema):
 
     return {"id": categoria.id, "nome": categoria.nome, "mensagem": f"Categoria '{categoria.nome}' criada com sucesso!"}
 
-@api.get("/produtos", response=List[ProdutoSchema], tags=["Produtos"])
+@api.get("/produtos", auth=auth_bearer, response=List[ProdutoSchema], tags=["Produtos"])
 def listar_produtos(request):
-    empresa, _ = get_current_empresa_and_user()
+    empresa, _ = get_empresa_and_user_from_request(request)
     produtos = Produto.objects.filter(empresa=empresa, ativo=True).select_related("categoria")
     return [
         {
@@ -208,9 +402,9 @@ def listar_produtos(request):
         for p in produtos
     ]
 
-@api.post("/produtos", tags=["Produtos"])
+@api.post("/produtos", auth=auth_bearer, tags=["Produtos"])
 def criar_produto(request, data: CriarProdutoSchema):
-    empresa, user = get_current_empresa_and_user()
+    empresa, user = get_empresa_and_user_from_request(request)
     categoria = None
     if data.categoria_id:
         categoria = Categoria.objects.filter(id=data.categoria_id, empresa=empresa).first()
@@ -245,9 +439,9 @@ def criar_produto(request, data: CriarProdutoSchema):
         "mensagem": f"Produto '{produto.nome}' registado com sucesso!"
     }
 
-@api.post("/produtos/{produto_id}/ajustar-stock", tags=["Produtos"])
+@api.post("/produtos/{produto_id}/ajustar-stock", auth=auth_bearer, tags=["Produtos"])
 def ajustar_stock(request, produto_id: int, data: AjustarStockSchema):
-    empresa, user = get_current_empresa_and_user()
+    empresa, user = get_empresa_and_user_from_request(request)
     produto = get_object_or_404(Produto, id=produto_id, empresa=empresa)
     
     with transaction.atomic():
@@ -273,12 +467,12 @@ def ajustar_stock(request, produto_id: int, data: AjustarStockSchema):
     return {"mensagem": f"Stock de '{produto.nome}' atualizado de {stock_ant} para {produto.stock_atual}."}
 
 # -------------------------------------------------------------
-# ROTAS: SESSÃO DE CAIXA, SANGRIA & FECHO CEGO
+# ROTAS: SESSÃO DE CAIXA, SANGRIA & FECHO CEGO (Por Empresa)
 # -------------------------------------------------------------
 
-@api.get("/caixa/atual", tags=["Caixa"])
+@api.get("/caixa/atual", auth=auth_bearer, tags=["Caixa"])
 def obter_caixa_atual(request):
-    empresa, user = get_current_empresa_and_user()
+    empresa, user = get_empresa_and_user_from_request(request)
     sessao = SessaoCaixa.objects.filter(empresa=empresa, status='ABERTO').first()
     if not sessao:
         return {"aberto": False, "sessao": None}
@@ -297,12 +491,12 @@ def obter_caixa_atual(request):
         }
     }
 
-@api.post("/caixa/abrir", tags=["Caixa"])
+@api.post("/caixa/abrir", auth=auth_bearer, tags=["Caixa"])
 def abrir_caixa(request, data: AberturaCaixaSchema):
-    empresa, user = get_current_empresa_and_user()
+    empresa, user = get_empresa_and_user_from_request(request)
     caixa_aberto = SessaoCaixa.objects.filter(empresa=empresa, status='ABERTO').first()
     if caixa_aberto:
-        return {"erro": "Já existe uma sessão de caixa aberta no momento.", "id": caixa_aberto.id}
+        return {"erro": "Já existe uma sessão de caixa aberta no momento nesta loja.", "id": caixa_aberto.id}
 
     sessao = SessaoCaixa.objects.create(
         empresa=empresa,
@@ -312,9 +506,9 @@ def abrir_caixa(request, data: AberturaCaixaSchema):
     )
     return {"mensagem": "Caixa aberto com sucesso!", "id": sessao.id, "saldo_inicial": float(sessao.saldo_inicial)}
 
-@api.post("/caixa/sangria", tags=["Caixa"])
+@api.post("/caixa/sangria", auth=auth_bearer, tags=["Caixa"])
 def registrar_sangria(request, data: RegistrarSangriaSchema):
-    empresa, user = get_current_empresa_and_user()
+    empresa, user = get_empresa_and_user_from_request(request)
     sessao = SessaoCaixa.objects.filter(empresa=empresa, status='ABERTO').first()
     if not sessao:
         return {"erro": "O Caixa está fechado! Abra o caixa antes de registar sangrias."}
@@ -334,7 +528,7 @@ def registrar_sangria(request, data: RegistrarSangriaSchema):
         sessao.total_sangrias = (sessao.total_sangrias or Decimal('0.00')) + sangria.valor
         sessao.save()
 
-        # Disparar alerta imediato de sangria para o WhatsApp do Dono
+        # Disparar alerta de sangria para o WhatsApp do Dono
         notificar_sangria(sangria)
 
     return {
@@ -345,9 +539,9 @@ def registrar_sangria(request, data: RegistrarSangriaSchema):
         "mensagem": f"Sangria de {float(sangria.valor):,.2f} Kz registada e notificada ao Dono!"
     }
 
-@api.get("/caixa/sangrias", response=List[SangriaOut], tags=["Caixa"])
+@api.get("/caixa/sangrias", auth=auth_bearer, response=List[SangriaOut], tags=["Caixa"])
 def listar_sangrias_caixa(request, sessao_id: Optional[int] = None):
-    empresa, _ = get_current_empresa_and_user()
+    empresa, _ = get_empresa_and_user_from_request(request)
     qs = SangriaCaixa.objects.filter(empresa=empresa).select_related("operador")
     if sessao_id:
         qs = qs.filter(sessao_caixa_id=sessao_id)
@@ -368,9 +562,9 @@ def listar_sangrias_caixa(request, sessao_id: Optional[int] = None):
         for s in qs[:50]
     ]
 
-@api.post("/caixa/fecho-cego", tags=["Caixa"])
+@api.post("/caixa/fecho-cego", auth=auth_bearer, tags=["Caixa"])
 def fechar_caixa_cego(request, data: FechoCegoSchema):
-    empresa, user = get_current_empresa_and_user()
+    empresa, user = get_empresa_and_user_from_request(request)
     sessao = SessaoCaixa.objects.filter(empresa=empresa, status='ABERTO').first()
     if not sessao:
         return {"erro": "Não existe nenhuma sessão de caixa aberta para fechar."}
@@ -389,7 +583,7 @@ def fechar_caixa_cego(request, data: FechoCegoSchema):
         tpa_dec = Decimal(str(data.tpa_declarado))
         total_dec = dinheiro_dec + tpa_dec
 
-        # O dinheiro esperado na gaveta = Vendas em Dinheiro + Fundo Inicial - Saídas/Sangrias
+        # Dinheiro físico esperado na gaveta
         dinheiro_esperado_com_fundo = dinheiro_sis + sessao.saldo_inicial - total_sangrias
 
         diff_dinheiro = dinheiro_dec - dinheiro_esperado_com_fundo
@@ -431,12 +625,12 @@ def fechar_caixa_cego(request, data: FechoCegoSchema):
     }
 
 # -------------------------------------------------------------
-# ROTAS: VENDAS (HISTÓRICO, TICKET, CANCELAMENTO ATÓMICO)
+# ROTAS: VENDAS (Por Empresa)
 # -------------------------------------------------------------
 
-@api.get("/vendas", response=List[VendaOut], tags=["Vendas"])
+@api.get("/vendas", auth=auth_bearer, response=List[VendaOut], tags=["Vendas"])
 def listar_vendas(request, sessao_id: Optional[int] = None, apenas_hoje: bool = False, limite: int = 50):
-    empresa, _ = get_current_empresa_and_user()
+    empresa, _ = get_empresa_and_user_from_request(request)
     qs = Venda.objects.filter(empresa=empresa).select_related("operador", "sessao_caixa").prefetch_related("itens").order_by("-data_hora")
 
     if sessao_id:
@@ -448,9 +642,9 @@ def listar_vendas(request, sessao_id: Optional[int] = None, apenas_hoje: bool = 
     vendas = qs[:limite]
     return [serializar_venda(v) for v in vendas]
 
-@api.get("/vendas/{venda_id}", response=VendaOut, tags=["Vendas"])
+@api.get("/vendas/{venda_id}", auth=auth_bearer, response=VendaOut, tags=["Vendas"])
 def obter_venda_detalhes(request, venda_id: int):
-    empresa, _ = get_current_empresa_and_user()
+    empresa, _ = get_empresa_and_user_from_request(request)
     venda = get_object_or_404(
         Venda.objects.select_related("operador", "sessao_caixa").prefetch_related("itens"),
         id=venda_id,
@@ -458,9 +652,9 @@ def obter_venda_detalhes(request, venda_id: int):
     )
     return serializar_venda(venda)
 
-@api.post("/vendas", tags=["Vendas"])
+@api.post("/vendas", auth=auth_bearer, tags=["Vendas"])
 def realizar_venda(request, data: CriarVendaSchema):
-    empresa, user = get_current_empresa_and_user()
+    empresa, user = get_empresa_and_user_from_request(request)
     sessao = SessaoCaixa.objects.filter(empresa=empresa, status='ABERTO').first()
     if not sessao:
         return {"erro": "O Caixa está fechado! Abra o caixa antes de realizar vendas."}
@@ -537,9 +731,9 @@ def realizar_venda(request, data: CriarVendaSchema):
         "mensagem": "Venda concluída e stock atualizado com sucesso!"
     }
 
-@api.post("/vendas/{venda_id}/cancelar", tags=["Vendas"])
+@api.post("/vendas/{venda_id}/cancelar", auth=auth_bearer, tags=["Vendas"])
 def cancelar_venda(request, venda_id: int, data: CancelarVendaSchema):
-    empresa, user = get_current_empresa_and_user()
+    empresa, user = get_empresa_and_user_from_request(request)
     venda = get_object_or_404(Venda, id=venda_id, empresa=empresa)
 
     if venda.status == 'CANCELADA':
@@ -571,7 +765,7 @@ def cancelar_venda(request, venda_id: int, data: CancelarVendaSchema):
                 usuario=user
             )
 
-        # Disparar alerta imediato de cancelamento no WhatsApp do dono
+        # Alerta de cancelamento no WhatsApp
         notificar_venda_cancelada(venda, motivo_limpo)
 
     return {
@@ -581,12 +775,18 @@ def cancelar_venda(request, venda_id: int, data: CancelarVendaSchema):
     }
 
 # -------------------------------------------------------------
-# ROTAS: DASHBOARD DO DONO ("O QUE SE VENDEU" & AUDITORIA)
+# ROTAS: DASHBOARD DO DONO (Isolado por Empresa)
 # -------------------------------------------------------------
 
-@api.get("/dashboard/resumo", tags=["Dashboard"])
+@api.get("/dashboard/resumo", auth=auth_bearer, tags=["Dashboard"])
 def obter_resumo_dono(request):
-    empresa, _ = get_current_empresa_and_user()
+    empresa, user = get_empresa_and_user_from_request(request)
+    
+    # Apenas Donos ou SuperAdmin podem ver lucros e resumos financeiros
+    perfil = getattr(request, 'auth_perfil', None)
+    if perfil and perfil.cargo == 'OPERADOR' and not user.is_superuser:
+        return api.create_response(request, {"erro": "Acesso restrito ao Dono da loja."}, status=403)
+
     hoje = timezone.now().date()
 
     vendas_hoje = Venda.objects.filter(empresa=empresa, data_hora__date=hoje).prefetch_related("itens__produto").order_by("-data_hora")
@@ -617,21 +817,17 @@ def obter_resumo_dono(request):
             if it.produto and it.produto.categoria:
                 dados["categoria"] = it.produto.categoria.nome
 
-    # Ranking de produtos mais vendidos hoje
     produtos_mais_vendidos = sorted(itens_vendidos_dict.values(), key=lambda x: x["quantidade"], reverse=True)
 
-    # Sangrias de hoje
     sangrias_hoje = SangriaCaixa.objects.filter(empresa=empresa, data_hora__date=hoje)
     total_sangrias_hoje = sum(s.valor for s in sangrias_hoje)
 
-    # Alertas de stock crítico
     produtos_criticos = Produto.objects.filter(
         empresa=empresa,
         ativo=True,
         stock_atual__lte=models.F('stock_minimo')
     )
 
-    # Últimos 5 fechos de caixa para auditoria
     fechos_recentes = SessaoCaixa.objects.filter(
         empresa=empresa,
         status='FECHADO'
@@ -640,6 +836,9 @@ def obter_resumo_dono(request):
     return {
         "empresa": empresa.nome,
         "telefone_dono": empresa.telefone_dono,
+        "plano": empresa.get_plano_display(),
+        "max_usuarios": empresa.max_usuarios,
+        "total_usuarios": empresa.usuarios.count(),
         "total_faturado_hoje": float(total_faturado_hoje),
         "total_vendas_hoje": len(vendas_concluidas),
         "total_vendas_canceladas_hoje": len([v for v in vendas_hoje if v.status == 'CANCELADA']),
