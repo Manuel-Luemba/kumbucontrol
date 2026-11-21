@@ -1,0 +1,410 @@
+<script setup>
+import { computed } from 'vue'
+
+const props = defineProps({
+  resumoDono: Object,
+  loading: Boolean
+})
+
+const emit = defineEmits(['atualizar', 'abrir-talao', 'abrir-cancelamento'])
+
+const formatKz = (val) => {
+  return Number(val || 0).toLocaleString('pt-AO') + ' Kz'
+}
+</script>
+
+<template>
+  <div class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+    
+    <!-- Cabeçalho do Painel do Dono -->
+    <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-slate-900 border border-slate-800 p-5 rounded-2xl shadow-lg">
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="text-xs font-black uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+            Dono & Auditoria
+          </span>
+          <h2 class="text-lg font-black text-white">{{ resumoDono?.empresa || 'Minha Loja' }}</h2>
+        </div>
+        <p class="text-xs text-slate-400 mt-1 flex items-center gap-1.5">
+          <span>📱 Notificações WhatsApp enviadas para:</span>
+          <strong class="text-slate-200">{{ resumoDono?.telefone_dono || '+244 923 000 000' }}</strong>
+        </p>
+      </div>
+
+      <button 
+        @click="emit('atualizar')" 
+        :disabled="loading"
+        class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 rounded-xl transition-all border border-slate-700 flex items-center gap-1.5"
+      >
+        <span>🔄</span> {{ loading ? 'A Carregar...' : 'Atualizar Dados' }}
+      </button>
+    </div>
+
+    <!-- Cards de Métricas Principais (4 Colunas) -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      
+      <!-- Faturação do Dia -->
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 relative overflow-hidden">
+        <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Vendas Hoje</span>
+        <div class="text-xl sm:text-2xl font-black text-emerald-400 mt-1.5">
+          {{ formatKz(resumoDono?.total_faturado_hoje) }}
+        </div>
+        <div class="text-[11px] text-slate-500 mt-1 flex items-center gap-2">
+          <span>{{ resumoDono?.total_vendas_hoje || 0 }} concluídas</span>
+          <span v-if="resumoDono?.total_vendas_canceladas_hoje" class="text-rose-400 font-bold">
+            ({{ resumoDono.total_vendas_canceladas_hoje }} canc.)
+          </span>
+        </div>
+      </div>
+
+      <!-- Lucro Bruto Estimado -->
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 relative overflow-hidden">
+        <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Lucro Bruto Estimado</span>
+        <div class="text-xl sm:text-2xl font-black text-teal-400 mt-1.5">
+          {{ formatKz(resumoDono?.lucro_estimado_hoje) }}
+        </div>
+        <div class="text-[11px] text-slate-500 mt-1">
+          Baseado no custo dos artigos
+        </div>
+      </div>
+
+      <!-- Sangrias / Despesas de Balcão -->
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 relative overflow-hidden">
+        <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Saídas / Sangrias</span>
+        <div class="text-xl sm:text-2xl font-black text-amber-400 mt-1.5">
+          {{ formatKz(resumoDono?.total_sangrias_hoje) }}
+        </div>
+        <div class="text-[11px] text-slate-500 mt-1">
+          Despesas retiradas do caixa
+        </div>
+      </div>
+
+      <!-- Alertas de Stock Crítico -->
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 relative overflow-hidden">
+        <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Stock Crítico</span>
+        <div class="text-xl sm:text-2xl font-black mt-1.5" :class="(resumoDono?.produtos_criticos?.length || 0) > 0 ? 'text-rose-400' : 'text-slate-400'">
+          {{ resumoDono?.produtos_criticos?.length || 0 }} produtos
+        </div>
+        <div class="text-[11px] text-slate-500 mt-1">
+          Abaixo do stock mínimo
+        </div>
+      </div>
+
+    </div>
+
+    <!-- SEÇÃO: O QUE SE VENDEU HOJE (PRODUTOS MAIS VENDIDOS & FORMAS DE PAGAMENTO) -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      
+      <!-- Ranking dos Produtos Mais Vendidos Hoje (8 cols) -->
+      <div class="lg:col-span-8 bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg">
+        <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+          <div>
+            <h3 class="font-black text-sm text-white flex items-center gap-2">
+              <span>📦</span> O Que Se Vendeu Hoje (Ranking por Unidades)
+            </h3>
+            <p class="text-xs text-slate-400">Descubra os artigos de maior saída e faturados no balcão</p>
+          </div>
+        </div>
+
+        <div class="mt-4 overflow-x-auto">
+          <div v-if="!resumoDono?.produtos_mais_vendidos_hoje || resumoDono.produtos_mais_vendidos_hoje.length === 0" class="py-10 text-center text-slate-500 text-xs">
+            Nenhum produto vendido até ao momento hoje.
+          </div>
+
+          <table v-else class="w-full text-left text-xs">
+            <thead>
+              <tr class="border-b border-slate-800 text-slate-500 uppercase text-[10px] tracking-wider">
+                <th class="pb-2.5 font-bold">#</th>
+                <th class="pb-2.5 font-bold">Produto</th>
+                <th class="pb-2.5 font-bold">Categoria</th>
+                <th class="pb-2.5 font-bold text-center">Qtd Vendida</th>
+                <th class="pb-2.5 font-bold text-right">Total Faturado</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-800/60">
+              <tr 
+                v-for="(prod, idx) in resumoDono.produtos_mais_vendidos_hoje" 
+                :key="prod.nome"
+                class="hover:bg-slate-800/30 transition-colors"
+              >
+                <td class="py-2.5 font-bold text-slate-500">
+                  <span 
+                    class="w-5 h-5 rounded-full inline-flex items-center justify-center text-[10px] font-black"
+                    :class="idx === 0 ? 'bg-amber-400 text-slate-950' : idx === 1 ? 'bg-slate-300 text-slate-950' : idx === 2 ? 'bg-amber-700 text-white' : 'bg-slate-800 text-slate-400'"
+                  >
+                    {{ idx + 1 }}
+                  </span>
+                </td>
+                <td class="py-2.5 font-bold text-white">
+                  {{ prod.nome }}
+                </td>
+                <td class="py-2.5 text-slate-400">
+                  <span class="px-2 py-0.5 rounded bg-slate-800 text-[10px] font-semibold">
+                    {{ prod.categoria }}
+                  </span>
+                </td>
+                <td class="py-2.5 text-center font-black text-emerald-400">
+                  {{ prod.quantidade }} un
+                </td>
+                <td class="py-2.5 text-right font-black text-slate-200">
+                  {{ formatKz(prod.total_kz) }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Resumo por Meio de Pagamento (4 cols) -->
+      <div class="lg:col-span-4 bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg flex flex-col justify-between">
+        <div>
+          <h3 class="font-black text-sm text-white flex items-center gap-2 pb-3 border-b border-slate-800">
+            <span>💳</span> Faturação por Meio de Pagamento
+          </h3>
+          
+          <div class="mt-4 space-y-3">
+            <div class="bg-slate-950 p-3 rounded-xl border border-slate-800 flex justify-between items-center">
+              <div class="flex items-center gap-2">
+                <span class="text-base">💵</span>
+                <div>
+                  <div class="text-xs font-bold text-white">Dinheiro Vivo</div>
+                  <div class="text-[10px] text-slate-500">Gaveta física</div>
+                </div>
+              </div>
+              <span class="text-xs font-black text-emerald-400">
+                {{ formatKz(resumoDono?.formas_pagamento_hoje?.DINHEIRO) }}
+              </span>
+            </div>
+
+            <div class="bg-slate-950 p-3 rounded-xl border border-slate-800 flex justify-between items-center">
+              <div class="flex items-center gap-2">
+                <span class="text-base">💳</span>
+                <div>
+                  <div class="text-xs font-bold text-white">Multicaixa TPA</div>
+                  <div class="text-[10px] text-slate-500">Terminal de cartões</div>
+                </div>
+              </div>
+              <span class="text-xs font-black text-blue-400">
+                {{ formatKz(resumoDono?.formas_pagamento_hoje?.TPA) }}
+              </span>
+            </div>
+
+            <div class="bg-slate-950 p-3 rounded-xl border border-slate-800 flex justify-between items-center">
+              <div class="flex items-center gap-2">
+                <span class="text-base">📱</span>
+                <div>
+                  <div class="text-xs font-bold text-white">MCX Express</div>
+                  <div class="text-[10px] text-slate-500">Pagamento móvel</div>
+                </div>
+              </div>
+              <span class="text-xs font-black text-purple-400">
+                {{ formatKz(resumoDono?.formas_pagamento_hoje?.EXPRESS) }}
+              </span>
+            </div>
+
+            <div class="bg-slate-950 p-3 rounded-xl border border-slate-800 flex justify-between items-center">
+              <div class="flex items-center gap-2">
+                <span class="text-base">🏦</span>
+                <div>
+                  <div class="text-xs font-bold text-white">Transferência</div>
+                  <div class="text-[10px] text-slate-500">Depósito bancário</div>
+                </div>
+              </div>
+              <span class="text-xs font-black text-teal-400">
+                {{ formatKz(resumoDono?.formas_pagamento_hoje?.TRANSFERENCIA) }}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div class="mt-4 pt-3 border-t border-slate-800/80 text-[11px] text-slate-500">
+          * Os comprovativos do TPA e Express são conferidos à parte no fecho cego.
+        </div>
+      </div>
+
+    </div>
+
+    <!-- SEÇÃO: EXTRATO DE VENDAS RECENTES COM AÇÃO DE CANCELAMENTO PELO DONO -->
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg">
+      <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between pb-3 border-b border-slate-800 gap-2">
+        <div>
+          <h3 class="font-black text-sm text-white flex items-center gap-2">
+            <span>🧾</span> Extrato de Vendas do Dia (Inspeção & Controlo do Dono)
+          </h3>
+          <p class="text-xs text-slate-400">O Dono pode inspecionar cada talão e cancelar qualquer venda se necessário</p>
+        </div>
+      </div>
+
+      <div class="mt-4 overflow-x-auto">
+        <div v-if="!resumoDono?.vendas_recentes || resumoDono.vendas_recentes.length === 0" class="py-10 text-center text-slate-500 text-xs">
+          Nenhuma venda registada hoje.
+        </div>
+
+        <div v-else class="divide-y divide-slate-800/60">
+          <div 
+            v-for="v in resumoDono.vendas_recentes" 
+            :key="v.id"
+            class="py-3 flex flex-col md:flex-row md:items-center justify-between gap-3 hover:bg-slate-800/20 px-2 rounded-xl transition-colors"
+          >
+            <div class="space-y-1">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="font-black text-xs text-white">Venda #{{ v.id }}</span>
+                <span 
+                  class="text-[10px] font-black uppercase px-2 py-0.5 rounded-full"
+                  :class="v.status === 'CONCLUIDA' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'bg-rose-500/10 text-rose-400 border border-rose-500/20'"
+                >
+                  {{ v.status === 'CONCLUIDA' ? '✓ Concluída' : '⚠️ Cancelada' }}
+                </span>
+                <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-300">
+                  {{ v.forma_pagamento }}
+                </span>
+                <span class="text-[11px] text-slate-400">
+                  {{ v.data_hora }}
+                </span>
+                <span class="text-[11px] text-slate-500">
+                  (Op: {{ v.operador }})
+                </span>
+              </div>
+
+              <!-- Itens da venda -->
+              <div class="text-[11px] text-slate-300 flex flex-wrap gap-1">
+                <span v-for="it in v.itens" :key="it.id" class="bg-slate-950 px-2 py-0.5 rounded border border-slate-800">
+                  <strong>{{ it.quantidade }}x</strong> {{ it.nome_produto }}
+                </span>
+              </div>
+
+              <div v-if="v.status === 'CANCELADA'" class="text-[10px] text-rose-400 bg-rose-500/10 p-1 rounded border border-rose-500/20">
+                Cancelada: {{ v.motivo_cancelamento }}
+              </div>
+            </div>
+
+            <div class="flex items-center justify-between md:justify-end gap-3">
+              <span 
+                class="text-sm font-black"
+                :class="v.status === 'CONCLUIDA' ? 'text-emerald-400' : 'text-slate-500 line-through'"
+              >
+                {{ formatKz(v.total) }}
+              </span>
+
+              <div class="flex items-center gap-1.5">
+                <button 
+                  @click="emit('abrir-talao', v)"
+                  class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold rounded-lg border border-slate-700 transition-all flex items-center gap-1"
+                >
+                  <span>🧾</span> Talão
+                </button>
+                <button 
+                  v-if="v.status === 'CONCLUIDA'"
+                  @click="emit('abrir-cancelamento', v)"
+                  class="px-2.5 py-1.5 bg-rose-500/10 hover:bg-rose-500 text-rose-400 hover:text-white text-xs font-bold rounded-lg border border-rose-500/20 transition-all flex items-center gap-1"
+                >
+                  <span>❌</span> Cancelar
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- SEÇÃO: AUDITORIA DE FECHOS CEGOS & WHATSAPP -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      
+      <!-- Auditoria de Fechos (7 cols) -->
+      <div class="lg:col-span-7 bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg">
+        <div class="pb-3 border-b border-slate-800">
+          <h3 class="font-black text-sm text-white flex items-center gap-2">
+            <span>🔒</span> Auditoria de Fechos de Caixa Cego
+          </h3>
+          <p class="text-xs text-slate-400">Conferência entre o dinheiro entregue pelo funcionário e o apurado pelo sistema</p>
+        </div>
+
+        <div class="mt-4 space-y-3">
+          <div v-if="!resumoDono?.ultimas_quebras_caixa || resumoDono.ultimas_quebras_caixa.length === 0" class="py-10 text-center text-slate-500 text-xs">
+            Nenhum fecho de caixa registado no histórico recente.
+          </div>
+
+          <div 
+            v-for="q in resumoDono?.ultimas_quebras_caixa" 
+            :key="q.sessao_id"
+            class="p-3.5 rounded-xl border flex items-center justify-between transition-all"
+            :class="q.quebra_detectada ? 'bg-rose-500/10 border-rose-500/30' : 'bg-emerald-500/10 border-emerald-500/30'"
+          >
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="text-xs font-black" :class="q.quebra_detectada ? 'text-rose-400' : 'text-emerald-400'">
+                  Caixa #{{ q.sessao_id }}
+                </span>
+                <span class="text-[11px] text-slate-300">por <strong>{{ q.operador }}</strong></span>
+                <span 
+                  class="text-[9px] font-bold px-2 py-0.5 rounded-full uppercase"
+                  :class="q.quebra_detectada ? 'bg-rose-500/20 text-rose-300' : 'bg-emerald-500/20 text-emerald-300'"
+                >
+                  {{ q.quebra_detectada ? '🚨 Faltou Dinheiro' : '✅ Bateu Certo' }}
+                </span>
+              </div>
+              <div class="text-[11px] text-slate-400 mt-1">
+                Fechado em: {{ q.data }}
+              </div>
+              <div class="text-[10px] text-slate-500 mt-0.5">
+                Esperado: {{ formatKz(q.total_sistema) }} | Entregue: {{ formatKz(q.total_declarado) }}
+              </div>
+            </div>
+
+            <div class="text-right">
+              <span class="text-[10px] uppercase font-bold block" :class="q.quebra_detectada ? 'text-rose-400' : 'text-emerald-400'">
+                {{ q.quebra_detectada ? 'Quebra' : 'Diferença' }}
+              </span>
+              <span class="text-sm sm:text-base font-black" :class="q.quebra_detectada ? 'text-rose-400' : 'text-emerald-400'">
+                {{ q.quebra_detectada ? '-' + formatKz(Math.abs(q.diferenca_total)) : '0 Kz' }}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Simulador de Notificação no WhatsApp do Dono (5 cols) -->
+      <div class="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg">
+        <div class="flex items-center gap-2 pb-3 border-b border-slate-800">
+          <div class="w-7 h-7 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center text-sm font-bold">
+            💬
+          </div>
+          <h3 class="font-black text-sm text-white">Como Chega no WhatsApp do Dono</h3>
+        </div>
+
+        <!-- Bolha estilo WhatsApp -->
+        <div class="mt-4 bg-emerald-950/40 border border-emerald-800/40 rounded-2xl p-4 text-xs font-mono text-emerald-200 space-y-2 shadow-inner">
+          <div class="flex items-center justify-between text-[10px] text-emerald-400 font-bold border-b border-emerald-800/30 pb-1">
+            <span>KumbuControl Alerta</span>
+            <span>Agora</span>
+          </div>
+          <p class="font-bold text-white">📊 Relatório de Fecho de Caixa</p>
+          <p>🏪 Loja: {{ resumoDono?.empresa }}</p>
+          <p>👤 Operador: António Caixa</p>
+          <div class="my-1.5 border-t border-dashed border-emerald-800/40"></div>
+          <p class="text-emerald-300">💰 Vendas Dinheiro: {{ formatKz(resumoDono?.formas_pagamento_hoje?.DINHEIRO || 0) }}</p>
+          <p class="text-emerald-300">💳 Vendas TPA: {{ formatKz(resumoDono?.formas_pagamento_hoje?.TPA || 0) }}</p>
+          <p v-if="resumoDono?.total_sangrias_hoje" class="text-amber-300 font-bold">
+            💸 Sangrias/Despesas: -{{ formatKz(resumoDono.total_sangrias_hoje) }}
+          </p>
+          <p class="text-emerald-300">📥 Total Entregue: {{ formatKz(resumoDono?.total_faturado_hoje) }}</p>
+          <div class="my-1 border-t border-dashed border-emerald-800/40"></div>
+          <p class="font-bold text-white">📦 Top Artigos Vendidos:</p>
+          <div v-for="it in (resumoDono?.produtos_mais_vendidos_hoje || []).slice(0, 3)" :key="it.nome" class="text-[11px] text-emerald-300">
+            • {{ it.quantidade }}x {{ it.nome }}
+          </div>
+          <p class="font-bold text-emerald-400 pt-1">✨ Caixa Bateu Certo!</p>
+          <div class="text-right text-[9px] text-emerald-500/80 pt-1">
+            Entregue ✓✓
+          </div>
+        </div>
+
+        <p class="text-[11px] text-slate-500 mt-3 italic">
+          O dono não precisa de instalar nenhum aplicativo. Tudo chega automaticamente pelo WhatsApp oficial do comerciante.
+        </p>
+      </div>
+
+    </div>
+
+  </div>
+</template>

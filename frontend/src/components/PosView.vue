@@ -1,0 +1,335 @@
+<script setup>
+import { ref, computed } from 'vue'
+
+const props = defineProps({
+  produtos: Array,
+  caixaStatus: Object,
+  carrinho: Array
+})
+
+const emit = defineEmits([
+  'add-to-cart',
+  'remove-from-cart',
+  'update-cart-qty',
+  'clear-cart',
+  'finalizar-venda',
+  'abrir-modal-stock',
+  'abrir-modal-novo-produto',
+  'abrir-modal-sangria',
+  'abrir-historico',
+  'abrir-caixa'
+])
+
+const busca = ref('')
+const categoriaAtiva = ref('TODAS')
+const formaPagamento = ref('DINHEIRO')
+const valorFundoAbertura = ref(20000)
+
+const categorias = computed(() => {
+  const set = new Set(props.produtos.map(p => p.categoria_nome || 'Geral'))
+  return ['TODAS', ...Array.from(set)]
+})
+
+const produtosFiltrados = computed(() => {
+  return props.produtos.filter(p => {
+    const matchBusca = p.nome.toLowerCase().includes(busca.value.toLowerCase()) || 
+                       (p.codigo_barras && p.codigo_barras.toLowerCase().includes(busca.value.toLowerCase()))
+    const matchCat = categoriaAtiva.value === 'TODAS' || p.categoria_nome === categoriaAtiva.value
+    return matchBusca && matchCat
+  })
+})
+
+const totalVenda = computed(() => {
+  return props.carrinho.reduce((sum, item) => sum + (item.produto.preco_venda * item.quantidade), 0)
+})
+
+const formatKz = (val) => {
+  return Number(val || 0).toLocaleString('pt-AO') + ' Kz'
+}
+</script>
+
+<template>
+  <div class="max-w-7xl mx-auto px-3 sm:px-6 py-4">
+
+    <!-- Se o Caixa estiver Fechado -->
+    <div v-if="!caixaStatus?.aberto" class="bg-slate-900 border border-amber-500/30 rounded-2xl p-8 text-center max-w-lg mx-auto my-12 shadow-xl shadow-amber-500/5">
+      <div class="w-16 h-16 bg-amber-500/10 border border-amber-500/20 text-amber-400 rounded-2xl flex items-center justify-center text-3xl mx-auto mb-4">
+        🔒
+      </div>
+      <h2 class="text-xl font-black text-white mb-2">Caixa Encerrado</h2>
+      <p class="text-sm text-slate-400 mb-6">
+        Para iniciar o turno e registar vendas no balcão, informe o fundo de troco inicial e abra a sessão.
+      </p>
+
+      <div class="bg-slate-950 p-4 rounded-xl border border-slate-800 mb-6 text-left">
+        <label class="block text-xs font-semibold text-slate-400 mb-2">Fundo de Maneio / Troco Inicial (Kz)</label>
+        <div class="relative">
+          <input 
+            type="number" 
+            v-model="valorFundoAbertura" 
+            class="w-full bg-slate-900 border border-slate-700 rounded-lg px-4 py-3 text-lg font-bold text-white focus:outline-none focus:border-emerald-500"
+          />
+          <span class="absolute right-3 top-3.5 text-xs text-slate-500 font-bold">KZ</span>
+        </div>
+      </div>
+
+      <button
+        @click="emit('abrir-caixa', valorFundoAbertura)"
+        class="w-full py-3.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black rounded-xl transition-all shadow-lg shadow-emerald-500/20 active:scale-98"
+      >
+        ABRIR CAIXA E COMEÇAR
+      </button>
+    </div>
+
+    <!-- Interface Ativa do Balcão -->
+    <div v-else class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      
+      <!-- Coluna da Esquerda: Catálogo de Produtos (7 ou 8 cols) -->
+      <div class="lg:col-span-8 flex flex-col gap-4">
+        
+        <!-- Barra de Busca e Atalhos de Operação do Balcão -->
+        <div class="flex flex-col sm:flex-row gap-2.5">
+          <div class="relative flex-1">
+            <span class="absolute left-3.5 top-3 text-slate-500 text-sm">🔍</span>
+            <input 
+              v-model="busca"
+              type="text" 
+              placeholder="Pesquisar produto ou código de barras..." 
+              class="w-full bg-slate-900 border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+            />
+          </div>
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <button
+              @click="emit('abrir-modal-novo-produto')"
+              class="px-3 py-2 bg-emerald-500/10 hover:bg-emerald-500 text-emerald-400 hover:text-slate-950 text-xs font-bold rounded-xl border border-emerald-500/20 flex items-center gap-1 transition-all shadow-sm active:scale-95"
+              title="Registar novo produto ou categoria no sistema"
+            >
+              ➕ Artigo / Catálogo
+            </button>
+            <button
+              @click="emit('abrir-modal-stock')"
+              class="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-300 rounded-xl border border-slate-700 flex items-center gap-1 transition-all shadow-sm active:scale-95"
+              title="Dar entrada de stock"
+            >
+              📦 Abastecer
+            </button>
+            <button
+              @click="emit('abrir-modal-sangria')"
+              class="px-3 py-2 bg-amber-500/10 hover:bg-amber-500 text-amber-400 hover:text-slate-950 text-xs font-bold rounded-xl border border-amber-500/20 flex items-center gap-1 transition-all shadow-sm active:scale-95"
+              title="Registar saída / despesa da gaveta"
+            >
+              💸 Sangria
+            </button>
+            <button
+              @click="emit('abrir-historico')"
+              class="px-3 py-2 bg-blue-500/10 hover:bg-blue-500 text-blue-400 hover:text-white text-xs font-bold rounded-xl border border-blue-500/20 flex items-center gap-1 transition-all shadow-sm active:scale-95"
+              title="Ver histórico de vendas do turno"
+            >
+              📜 Histórico
+            </button>
+          </div>
+        </div>
+
+        <!-- Filtro por Categorias -->
+        <div class="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+          <button
+            v-for="cat in categorias"
+            :key="cat"
+            @click="categoriaAtiva = cat"
+            class="px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all"
+            :class="categoriaAtiva === cat 
+              ? 'bg-emerald-500 text-slate-950 font-black' 
+              : 'bg-slate-900 text-slate-400 border border-slate-800 hover:text-white'"
+          >
+            {{ cat }}
+          </button>
+        </div>
+
+        <!-- Grid de Produtos -->
+        <div class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          <div 
+            v-for="prod in produtosFiltrados" 
+            :key="prod.id"
+            @click="emit('add-to-cart', prod)"
+            class="group bg-slate-900 border border-slate-800 hover:border-emerald-500/50 rounded-2xl p-3.5 transition-all cursor-pointer flex flex-col justify-between hover:shadow-lg hover:shadow-emerald-500/5 active:scale-95"
+            :class="prod.stock_atual <= 0 ? 'opacity-50 pointer-events-none' : ''"
+          >
+            <div>
+              <div class="flex items-start justify-between gap-1 mb-2">
+                <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-slate-800 text-slate-400">
+                  {{ prod.categoria_nome }}
+                </span>
+                <span 
+                  class="text-[11px] font-bold px-1.5 py-0.5 rounded"
+                  :class="prod.stock_atual <= prod.stock_minimo 
+                    ? 'bg-rose-500/10 text-rose-400 border border-rose-500/20' 
+                    : 'bg-slate-800 text-slate-300'"
+                >
+                  {{ prod.stock_atual }} un
+                </span>
+              </div>
+              <h3 class="font-bold text-sm text-slate-100 group-hover:text-emerald-400 transition-colors line-clamp-2">
+                {{ prod.nome }}
+              </h3>
+            </div>
+
+            <div class="mt-4 pt-2 border-t border-slate-800/80 flex items-center justify-between">
+              <span class="font-black text-sm text-emerald-400">
+                {{ formatKz(prod.preco_venda) }}
+              </span>
+              <span class="w-7 h-7 rounded-lg bg-emerald-500/10 group-hover:bg-emerald-500 text-emerald-400 group-hover:text-slate-950 flex items-center justify-center font-bold text-sm transition-all">
+                +
+              </span>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- Coluna da Direita: Carrinho e Caixa de Pagamento (4 cols) -->
+      <div class="lg:col-span-4 flex flex-col">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 flex flex-col h-full sticky top-20 shadow-xl">
+          
+          <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+            <div class="flex items-center gap-2">
+              <h2 class="font-black text-sm text-white">Carrinho Atual</h2>
+              <span class="text-xs bg-slate-800 px-2 py-0.5 rounded-full font-bold text-slate-400">
+                {{ carrinho.length }}
+              </span>
+            </div>
+            <button 
+              v-if="carrinho.length > 0"
+              @click="emit('clear-cart')"
+              class="text-xs text-rose-400 hover:underline font-semibold"
+            >
+              Limpar
+            </button>
+          </div>
+
+          <!-- Lista de Itens do Carrinho -->
+          <div class="flex-1 overflow-y-auto py-3 space-y-2.5 max-h-[350px]">
+            <div v-if="carrinho.length === 0" class="py-12 text-center text-slate-500 text-xs">
+              Toque nos produtos à esquerda para adicionar à venda.
+            </div>
+
+            <div 
+              v-for="item in carrinho" 
+              :key="item.produto.id"
+              class="bg-slate-950 border border-slate-800/80 rounded-xl p-2.5 flex items-center justify-between gap-2"
+            >
+              <div class="flex-1 min-w-0">
+                <h4 class="font-bold text-xs text-slate-200 truncate">{{ item.produto.nome }}</h4>
+                <div class="text-[11px] text-slate-400">
+                  {{ formatKz(item.produto.preco_venda) }} × {{ item.quantidade }} = 
+                  <strong class="text-emerald-400 font-bold">{{ formatKz(item.produto.preco_venda * item.quantidade) }}</strong>
+                </div>
+              </div>
+
+              <!-- Controles de Quantidade -->
+              <div class="flex items-center gap-1.5 bg-slate-900 border border-slate-700 rounded-lg p-1">
+                <button 
+                  @click="emit('update-cart-qty', item.produto.id, item.quantidade - 1)"
+                  class="w-6 h-6 rounded bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs flex items-center justify-center active:scale-95"
+                >
+                  -
+                </button>
+                <span class="text-xs font-black px-1 text-white">{{ item.quantidade }}</span>
+                <button 
+                  @click="emit('update-cart-qty', item.produto.id, item.quantidade + 1)"
+                  class="w-6 h-6 rounded bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs flex items-center justify-center active:scale-95"
+                  :disabled="item.quantidade >= item.produto.stock_atual"
+                >
+                  +
+                </button>
+              </div>
+
+              <!-- Remover Item -->
+              <button 
+                @click="emit('remove-from-cart', item.produto.id)"
+                class="text-slate-500 hover:text-rose-400 p-1 text-xs"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+
+          <!-- Total & Forma de Pagamento -->
+          <div class="pt-3 border-t border-slate-800 space-y-3">
+            
+            <div>
+              <label class="block text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">
+                Forma de Pagamento
+              </label>
+              <div class="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  @click="formaPagamento = 'DINHEIRO'"
+                  class="py-2 px-3 rounded-lg text-xs font-bold border transition-all flex items-center justify-center gap-1.5"
+                  :class="formaPagamento === 'DINHEIRO' 
+                    ? 'bg-emerald-500/10 border-emerald-500 text-emerald-400' 
+                    : 'bg-slate-950 border-slate-800 text-slate-400'"
+                >
+                  💵 Dinheiro Vivo
+                </button>
+                <button
+                  type="button"
+                  @click="formaPagamento = 'TPA'"
+                  class="py-2 px-3 rounded-lg text-xs font-bold border transition-all flex items-center justify-center gap-1.5"
+                  :class="formaPagamento === 'TPA' 
+                    ? 'bg-emerald-500/10 border-emerald-500 text-emerald-400' 
+                    : 'bg-slate-950 border-slate-800 text-slate-400'"
+                >
+                  💳 Multicaixa TPA
+                </button>
+                <button
+                  type="button"
+                  @click="formaPagamento = 'EXPRESS'"
+                  class="py-2 px-3 rounded-lg text-xs font-bold border transition-all flex items-center justify-center gap-1.5"
+                  :class="formaPagamento === 'EXPRESS' 
+                    ? 'bg-emerald-500/10 border-emerald-500 text-emerald-400' 
+                    : 'bg-slate-950 border-slate-800 text-slate-400'"
+                >
+                  📱 MCX Express
+                </button>
+                <button
+                  type="button"
+                  @click="formaPagamento = 'TRANSFERENCIA'"
+                  class="py-2 px-3 rounded-lg text-xs font-bold border transition-all flex items-center justify-center gap-1.5"
+                  :class="formaPagamento === 'TRANSFERENCIA' 
+                    ? 'bg-emerald-500/10 border-emerald-500 text-emerald-400' 
+                    : 'bg-slate-950 border-slate-800 text-slate-400'"
+                >
+                  🏦 Transferência
+                </button>
+              </div>
+            </div>
+
+            <!-- Somatório Final -->
+            <div class="bg-slate-950 p-3 rounded-xl border border-slate-800 flex items-center justify-between">
+              <span class="text-xs text-slate-400 font-semibold">Total a Pagar:</span>
+              <span class="text-xl font-black text-emerald-400">
+                {{ formatKz(totalVenda) }}
+              </span>
+            </div>
+
+            <!-- Botão de Ação -->
+            <button
+              :disabled="carrinho.length === 0"
+              @click="emit('finalizar-venda', formaPagamento)"
+              class="w-full py-3.5 rounded-xl font-black text-sm tracking-wide transition-all shadow-lg active:scale-98"
+              :class="carrinho.length > 0 
+                ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-emerald-500/20' 
+                : 'bg-slate-800 text-slate-600 cursor-not-allowed'"
+            >
+              CONCLUIR VENDA ({{ formatKz(totalVenda) }})
+            </button>
+
+          </div>
+
+        </div>
+      </div>
+
+    </div>
+
+  </div>
+</template>
