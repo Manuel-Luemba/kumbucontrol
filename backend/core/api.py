@@ -734,6 +734,16 @@ def realizar_venda(request, data: CriarVendaSchema):
 @api.post("/vendas/{venda_id}/cancelar", auth=auth_bearer, tags=["Vendas"])
 def cancelar_venda(request, venda_id: int, data: CancelarVendaSchema):
     empresa, user = get_empresa_and_user_from_request(request)
+    
+    # REGRA ANTI-ROUBO: Apenas o DONO ou SuperAdmin pode autorizar o cancelamento de uma venda
+    perfil = getattr(request, 'auth_perfil', None)
+    if perfil and perfil.cargo != 'DONO' and not user.is_superuser:
+        return api.create_response(
+            request, 
+            {"erro": "Ação Bloqueada: Operadores de caixa não têm permissão para cancelar vendas. Apenas o Dono/Gerente da loja pode cancelar vendas para segurança do caixa."}, 
+            status=403
+        )
+
     venda = get_object_or_404(Venda, id=venda_id, empresa=empresa)
 
     if venda.status == 'CANCELADA':

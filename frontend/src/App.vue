@@ -430,6 +430,7 @@ const abrirCancelamento = (venda) => {
       <HistoricoVendasView 
         v-else-if="currentTab === 'vendas'"
         :vendas="vendas"
+        :isDono="usuarioLogado?.cargo === 'DONO'"
         :loading="loadingAcao"
         @atualizar="carregarDados"
         @abrir-talao="abrirTalao"

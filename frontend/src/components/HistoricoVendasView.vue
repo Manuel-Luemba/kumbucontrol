@@ -3,6 +3,7 @@ import { ref, computed } from 'vue'
 
 const props = defineProps({
   vendas: Array,
+  isDono: Boolean,
   loading: Boolean
 })
 
@@ -178,12 +179,12 @@ const totalFaturadoFiltrado = computed(() => {
                 <span>🧾</span> <span class="hidden sm:inline">Talão</span>
               </button>
 
-              <!-- Botão Cancelar Venda (apenas se CONCLUIDA) -->
+              <!-- Botão Cancelar Venda (apenas se CONCLUIDA e se for DONO/Gerente) -->
               <button 
-                v-if="v.status === 'CONCLUIDA'"
+                v-if="v.status === 'CONCLUIDA' && isDono"
                 @click="emit('abrir-cancelamento', v)"
                 class="px-3 py-2 bg-rose-500/10 hover:bg-rose-500 text-rose-400 hover:text-white text-xs font-bold rounded-xl border border-rose-500/20 flex items-center gap-1.5 transition-all shadow-sm active:scale-95"
-                title="Estornar venda e notificar o Dono"
+                title="Estornar venda e repor stock (Acesso exclusivo do Dono)"
               >
                 <span>❌</span> <span class="hidden sm:inline">Cancelar</span>
               </button>
