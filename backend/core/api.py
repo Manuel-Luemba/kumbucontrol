@@ -123,9 +123,22 @@ class ItemVendaOut(Schema):
     preco_unitario: float
     subtotal: float
 
+class EditarProdutoSchema(Schema):
+    nome: Optional[str] = None
+    preco_venda: Optional[float] = None
+    preco_custo: Optional[float] = None
+    stock_minimo: Optional[int] = None
+    codigo_barras: Optional[str] = None
+    categoria_id: Optional[int] = None
+    ativo: Optional[bool] = None
+
 class CriarVendaSchema(Schema):
-    forma_pagamento: str  # DINHEIRO, TPA, EXPRESS, TRANSFERENCIA
+    forma_pagamento: str  # DINHEIRO, TPA, EXPRESS, TRANSFERENCIA, MISTO
     itens: List[ItemVendaIn]
+    valor_dinheiro: Optional[float] = 0.0
+    valor_tpa: Optional[float] = 0.0
+    valor_entregue: Optional[float] = 0.0
+    troco: Optional[float] = 0.0
     cliente_nome: Optional[str] = None
     cliente_telefone: Optional[str] = None
 
@@ -138,6 +151,10 @@ class VendaOut(Schema):
     operador: str
     total: float
     forma_pagamento: str
+    valor_dinheiro: float = 0.0
+    valor_tpa: float = 0.0
+    valor_entregue: float = 0.0
+    troco: float = 0.0
     status: str
     motivo_cancelamento: Optional[str] = None
     cliente_nome: Optional[str] = None
@@ -202,6 +219,10 @@ def serializar_venda(v: Venda) -> dict:
         "operador": v.operador.username,
         "total": float(v.total),
         "forma_pagamento": v.forma_pagamento,
+        "valor_dinheiro": float(v.valor_dinheiro or 0),
+        "valor_tpa": float(v.valor_tpa or 0),
+        "valor_entregue": float(v.valor_entregue or 0),
+        "troco": float(v.troco or 0),
         "status": v.status,
         "motivo_cancelamento": v.motivo_cancelamento,
         "cliente_nome": v.cliente_nome,
@@ -466,6 +487,36 @@ def ajustar_stock(request, produto_id: int, data: AjustarStockSchema):
 
     return {"mensagem": f"Stock de '{produto.nome}' atualizado de {stock_ant} para {produto.stock_atual}."}
 
+@api.put("/produtos/{produto_id}", auth=auth_bearer, tags=["Produtos"])
+def editar_produto(request, produto_id: int, data: EditarProdutoSchema):
+    empresa, user = get_empresa_and_user_from_request(request)
+    
+    # Apenas o DONO ou SuperAdmin pode alterar preços e dados do produto
+    perfil = getattr(request, 'auth_perfil', None)
+    if perfil and perfil.cargo != 'DONO' and not user.is_superuser:
+        return api.create_response(request, {"erro": "Apenas o Dono/Gerente da loja pode alterar preços de produtos."}, status=403)
+        
+    produto = get_object_or_404(Produto, id=produto_id, empresa=empresa)
+    
+    if data.nome is not None and data.nome.strip():
+        produto.nome = data.nome.strip()
+    if data.preco_venda is not None and data.preco_venda > 0:
+        produto.preco_venda = Decimal(str(data.preco_venda))
+    if data.preco_custo is not None:
+        produto.preco_custo = Decimal(str(data.preco_custo))
+    if data.stock_minimo is not None:
+        produto.stock_minimo = data.stock_minimo
+    if data.codigo_barras is not None:
+        produto.codigo_barras = data.codigo_barras.strip() or None
+    if data.categoria_id is not None:
+        cat = Categoria.objects.filter(id=data.categoria_id, empresa=empresa).first()
+        produto.categoria = cat
+    if data.ativo is not None:
+        produto.ativo = data.ativo
+
+    produto.save()
+    return {"sucesso": True, "mensagem": f"Produto '{produto.nome}' atualizado com sucesso!"}
+
 # -------------------------------------------------------------
 # ROTAS: SESSÃO DE CAIXA, SANGRIA & FECHO CEGO (Por Empresa)
 # -------------------------------------------------------------
@@ -572,8 +623,19 @@ def fechar_caixa_cego(request, data: FechoCegoSchema):
     with transaction.atomic():
         vendas = sessao.vendas.filter(status='CONCLUIDA')
         
-        dinheiro_sis = sum(v.total for v in vendas if v.forma_pagamento == 'DINHEIRO')
-        tpa_sis = sum(v.total for v in vendas if v.forma_pagamento in ['TPA', 'EXPRESS', 'TRANSFERENCIA'])
+        # Cálculo do dinheiro e TPA considerando vendas normais e pagamentos mistos
+        dinheiro_sis = Decimal('0.00')
+        tpa_sis = Decimal('0.00')
+
+        for v in vendas:
+            if v.forma_pagamento == 'DINHEIRO':
+                dinheiro_sis += v.total
+            elif v.forma_pagamento in ['TPA', 'EXPRESS', 'TRANSFERENCIA']:
+                tpa_sis += v.total
+            elif v.forma_pagamento == 'MISTO':
+                dinheiro_sis += (v.valor_dinheiro or Decimal('0.00'))
+                tpa_sis += (v.valor_tpa or Decimal('0.00'))
+
         total_sis = dinheiro_sis + tpa_sis
 
         # Somar todas as sangrias da sessão
@@ -699,13 +761,31 @@ def realizar_venda(request, data: CriarVendaSchema):
                 "subtotal": subtotal
             })
 
-        # 2. Criar a Venda
+        # 2. Criar a Venda com Suporte a Pagamento Misto e Troco
+        v_dinheiro = Decimal(str(data.valor_dinheiro or 0))
+        v_tpa = Decimal(str(data.valor_tpa or 0))
+        v_entregue = Decimal(str(data.valor_entregue or 0))
+        v_troco = Decimal(str(data.troco or 0))
+
+        if data.forma_pagamento == 'DINHEIRO':
+            v_dinheiro = total_venda
+        elif data.forma_pagamento in ['TPA', 'EXPRESS', 'TRANSFERENCIA']:
+            v_tpa = total_venda
+        elif data.forma_pagamento == 'MISTO':
+            # Validação do total do pagamento misto
+            if (v_dinheiro + v_tpa) < total_venda:
+                return {"erro": f"Soma do Dinheiro ({v_dinheiro} Kz) e TPA ({v_tpa} Kz) é menor que o total da venda ({total_venda} Kz)."}
+
         venda = Venda.objects.create(
             empresa=empresa,
             sessao_caixa=sessao,
             operador=user,
             total=total_venda,
             forma_pagamento=data.forma_pagamento,
+            valor_dinheiro=v_dinheiro,
+            valor_tpa=v_tpa,
+            valor_entregue=v_entregue,
+            troco=v_troco,
             cliente_nome=data.cliente_nome,
             cliente_telefone=data.cliente_telefone,
             status='CONCLUIDA'
@@ -804,11 +884,15 @@ def obter_resumo_dono(request):
 
     total_faturado_hoje = sum(v.total for v in vendas_concluidas)
 
-    # Discriminação por forma de pagamento
-    formas_resumo = {"DINHEIRO": 0.0, "TPA": 0.0, "EXPRESS": 0.0, "TRANSFERENCIA": 0.0}
+    # Discriminação por forma de pagamento considerando vendas mistas
+    formas_resumo = {"DINHEIRO": 0.0, "TPA": 0.0, "EXPRESS": 0.0, "TRANSFERENCIA": 0.0, "MISTO": 0.0}
     for v in vendas_concluidas:
         fp = v.forma_pagamento
-        if fp in formas_resumo:
+        if fp == 'MISTO':
+            formas_resumo["DINHEIRO"] += float(v.valor_dinheiro or 0)
+            formas_resumo["TPA"] += float(v.valor_tpa or 0)
+            formas_resumo["MISTO"] += float(v.total)
+        elif fp in formas_resumo:
             formas_resumo[fp] += float(v.total)
         else:
             formas_resumo[fp] = float(v.total)

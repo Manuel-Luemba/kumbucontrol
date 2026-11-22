@@ -4,12 +4,14 @@ import { ref, computed } from 'vue'
 const props = defineProps({
   vendas: Array,
   isDono: Boolean,
-  loading: Boolean
+  loading: Boolean,
+  caixaStatus: Object
 })
 
 const emit = defineEmits(['atualizar', 'abrir-talao', 'abrir-cancelamento'])
 
 const filtroStatus = ref('TODAS')
+const filtroTurno = ref('TODOS') // 'TODOS' ou 'TURNO_ATUAL'
 const busca = ref('')
 
 const formatKz = (val) => {
@@ -20,13 +22,21 @@ const vendasFiltradas = computed(() => {
   if (!props.vendas) return []
   return props.vendas.filter(v => {
     const matchStatus = filtroStatus.value === 'TODAS' || v.status === filtroStatus.value
+    
+    // Filtro por turno atual
+    let matchTurno = true
+    if (filtroTurno.value === 'TURNO_ATUAL' && props.caixaStatus?.sessao_id) {
+      matchTurno = v.sessao_id === props.caixaStatus.sessao_id
+    }
+
     const termo = busca.value.toLowerCase()
     const matchBusca = !termo || 
       String(v.id).includes(termo) ||
       (v.operador && v.operador.toLowerCase().includes(termo)) ||
       (v.forma_pagamento && v.forma_pagamento.toLowerCase().includes(termo)) ||
       (v.itens && v.itens.some(it => it.nome_produto.toLowerCase().includes(termo)))
-    return matchStatus && matchBusca
+
+    return matchStatus && matchTurno && matchBusca
   })
 })
 
@@ -50,24 +60,26 @@ const totalFaturadoFiltrado = computed(() => {
           <h2 class="text-lg font-black text-white">Histórico de Vendas & Recibos</h2>
         </div>
         <p class="text-xs text-slate-400 mt-1">
-          Consulte as vendas efetuadas no turno, reimprima talões e solicite cancelamento com auditoria.
+          Consulte as vendas efetuadas, filtre por turno de caixa e reimprima talões térmicos.
         </p>
       </div>
 
-      <button 
-        @click="emit('atualizar')" 
-        :disabled="loading"
-        class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 rounded-xl transition-all border border-slate-700 flex items-center gap-1.5"
-      >
-        <span>🔄</span> {{ loading ? 'A Carregar...' : 'Atualizar Vendas' }}
-      </button>
+      <div class="flex items-center gap-2">
+        <button 
+          @click="emit('atualizar')" 
+          :disabled="loading"
+          class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 rounded-xl transition-all border border-slate-700 flex items-center gap-1.5"
+        >
+          <span>🔄</span> {{ loading ? 'A Carregar...' : 'Atualizar Vendas' }}
+        </button>
+      </div>
     </div>
 
     <!-- Barra de Filtros e Busca -->
-    <div class="flex flex-col sm:flex-row items-center justify-between gap-3">
+    <div class="flex flex-col lg:flex-row items-center justify-between gap-3">
       
       <!-- Busca rápida -->
-      <div class="relative w-full sm:w-80">
+      <div class="relative w-full lg:w-80">
         <span class="absolute left-3.5 top-3 text-slate-500 text-xs">🔍</span>
         <input 
           type="text"
@@ -77,29 +89,52 @@ const totalFaturadoFiltrado = computed(() => {
         />
       </div>
 
-      <!-- Abas de Status -->
-      <div class="flex items-center gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800 w-full sm:w-auto">
-        <button
-          @click="filtroStatus = 'TODAS'"
-          class="px-3 py-1.5 text-xs font-bold rounded-lg transition-all"
-          :class="filtroStatus === 'TODAS' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'"
-        >
-          Todas ({{ vendas?.length || 0 }})
-        </button>
-        <button
-          @click="filtroStatus = 'CONCLUIDA'"
-          class="px-3 py-1.5 text-xs font-bold rounded-lg transition-all"
-          :class="filtroStatus === 'CONCLUIDA' ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'"
-        >
-          ✅ Concluídas
-        </button>
-        <button
-          @click="filtroStatus = 'CANCELADA'"
-          class="px-3 py-1.5 text-xs font-bold rounded-lg transition-all"
-          :class="filtroStatus === 'CANCELADA' ? 'bg-rose-600 text-white' : 'text-slate-400 hover:text-white'"
-        >
-          ❌ Canceladas
-        </button>
+      <!-- Filtros: Turno e Status -->
+      <div class="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+        
+        <!-- Filtro por Turno Atual -->
+        <div v-if="caixaStatus?.sessao_id" class="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
+          <button
+            @click="filtroTurno = 'TODOS'"
+            class="px-2.5 py-1.5 text-xs font-bold rounded-lg transition-all"
+            :class="filtroTurno === 'TODOS' ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'"
+          >
+            Todas as Sessões
+          </button>
+          <button
+            @click="filtroTurno = 'TURNO_ATUAL'"
+            class="px-2.5 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center gap-1"
+            :class="filtroTurno === 'TURNO_ATUAL' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'"
+          >
+            <span>🏷️</span> Turno Atual (#{{ caixaStatus.sessao_id }})
+          </button>
+        </div>
+
+        <!-- Abas de Status -->
+        <div class="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
+          <button
+            @click="filtroStatus = 'TODAS'"
+            class="px-2.5 py-1.5 text-xs font-bold rounded-lg transition-all"
+            :class="filtroStatus === 'TODAS' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-white'"
+          >
+            Todas
+          </button>
+          <button
+            @click="filtroStatus = 'CONCLUIDA'"
+            class="px-2.5 py-1.5 text-xs font-bold rounded-lg transition-all"
+            :class="filtroStatus === 'CONCLUIDA' ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-white'"
+          >
+            ✅ Concluídas
+          </button>
+          <button
+            @click="filtroStatus = 'CANCELADA'"
+            class="px-2.5 py-1.5 text-xs font-bold rounded-lg transition-all"
+            :class="filtroStatus === 'CANCELADA' ? 'bg-rose-600 text-white' : 'text-slate-400 hover:text-white'"
+          >
+            ❌ Canceladas
+          </button>
+        </div>
+
       </div>
 
     </div>
@@ -130,6 +165,9 @@ const totalFaturadoFiltrado = computed(() => {
               <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-300">
                 💳 {{ v.forma_pagamento }}
               </span>
+              <span v-if="v.sessao_id" class="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-950 text-slate-400 border border-slate-800">
+                Caixa #{{ v.sessao_id }}
+              </span>
               <span class="text-xs text-slate-400">
                 🕒 {{ v.data_hora }}
               </span>
@@ -142,13 +180,21 @@ const totalFaturadoFiltrado = computed(() => {
             <div class="text-xs text-slate-300 flex flex-wrap items-center gap-1.5 pt-1">
               <span class="text-slate-500 text-[11px] font-semibold">Itens:</span>
               <span 
-                v-for="(it, idx) in v.itens" 
+                v-for="it in v.itens" 
                 :key="it.id"
                 class="bg-slate-950 px-2 py-0.5 rounded-md border border-slate-800 text-[11px] text-slate-300"
               >
                 <strong>{{ it.quantidade }}x</strong> {{ it.nome_produto }}
                 <span class="text-slate-500 ml-0.5">({{ formatKz(it.subtotal) }})</span>
               </span>
+            </div>
+
+            <!-- Detalhe de Troco ou Pagamento Misto -->
+            <div v-if="v.forma_pagamento === 'MISTO'" class="text-[11px] text-amber-400 pt-0.5">
+              🔀 Pagamento Dividido: <strong>{{ formatKz(v.valor_dinheiro) }}</strong> em Dinheiro + <strong>{{ formatKz(v.valor_tpa) }}</strong> em TPA
+            </div>
+            <div v-else-if="v.troco && v.troco > 0" class="text-[11px] text-slate-400 pt-0.5">
+              💵 Entregue: {{ formatKz(v.valor_entregue) }} | Troco: <strong class="text-amber-400">{{ formatKz(v.troco) }}</strong>
             </div>
 
             <!-- Motivo de Cancelamento se existir -->
@@ -179,7 +225,7 @@ const totalFaturadoFiltrado = computed(() => {
                 <span>🧾</span> <span class="hidden sm:inline">Talão</span>
               </button>
 
-              <!-- Botão Cancelar Venda (apenas se CONCLUIDA e se for DONO/Gerente) -->
+              <!-- Botão Cancelar Venda (apenas se CONCLUIDA e se for DONO) -->
               <button 
                 v-if="v.status === 'CONCLUIDA' && isDono"
                 @click="emit('abrir-cancelamento', v)"

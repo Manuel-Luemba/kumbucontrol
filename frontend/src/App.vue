@@ -13,6 +13,7 @@ import ReciboModal from './components/ReciboModal.vue'
 import CancelarVendaModal from './components/CancelarVendaModal.vue'
 import SangriaModal from './components/SangriaModal.vue'
 import NovoProdutoModal from './components/NovoProdutoModal.vue'
+import EditarProdutoModal from './components/EditarProdutoModal.vue'
 import NovoOperadorModal from './components/NovoOperadorModal.vue'
 
 // Sessão do Utilizador
@@ -35,6 +36,8 @@ const isReciboOpen = ref(false)
 const isCancelarOpen = ref(false)
 const isSangriaOpen = ref(false)
 const isNovoProdutoOpen = ref(false)
+const isEditarProdutoOpen = ref(false)
+const produtoParaEditar = ref(null)
 const isNovoOperadorOpen = ref(false)
 
 const vendaSelecionada = ref(null)
@@ -156,8 +159,8 @@ const limparCarrinho = () => {
   carrinho.value = []
 }
 
-// Finalizar Venda Atómica
-const finalizarVenda = async (formaPagamento) => {
+// Finalizar Venda Atómica com Suporte a Pagamento Misto e Troco
+const finalizarVenda = async (dadosOuForma) => {
   try {
     loadingAcao.value = true
     const itens = carrinho.value.map(i => ({
@@ -165,10 +168,19 @@ const finalizarVenda = async (formaPagamento) => {
       quantidade: i.quantidade
     }))
 
-    const res = await axios.post('/api/vendas', {
-      forma_pagamento: formaPagamento,
+    const payload = typeof dadosOuForma === 'object' ? {
+      forma_pagamento: dadosOuForma.forma_pagamento,
+      valor_dinheiro: dadosOuForma.valor_dinheiro,
+      valor_tpa: dadosOuForma.valor_tpa,
+      valor_entregue: dadosOuForma.valor_entregue,
+      troco: dadosOuForma.troco,
       itens
-    })
+    } : {
+      forma_pagamento: dadosOuForma,
+      itens
+    }
+
+    const res = await axios.post('/api/vendas', payload)
 
     if (res.data.erro) {
       alert(res.data.erro)
@@ -355,6 +367,31 @@ const abrirCancelamento = (venda) => {
   vendaSelecionada.value = venda
   isCancelarOpen.value = true
 }
+
+// Editar Produto (Dono)
+const abrirModalEditarProduto = (prod) => {
+  produtoParaEditar.value = prod
+  isEditarProdutoOpen.value = true
+}
+
+const salvarEdicaoProduto = async (produtoId, dados) => {
+  try {
+    loadingAcao.value = true
+    const res = await axios.put(`/api/produtos/${produtoId}`, dados)
+    if (res.data.erro) {
+      alert(res.data.erro)
+      return
+    }
+    isEditarProdutoOpen.value = false
+    alert(res.data.mensagem || 'Artigo atualizado!')
+    await carregarDados()
+  } catch (err) {
+    const msg = err.response?.data?.erro || 'Erro ao atualizar artigo.'
+    alert(msg)
+  } finally {
+    loadingAcao.value = false
+  }
+}
 </script>
 
 <template>
@@ -414,6 +451,7 @@ const abrirCancelamento = (venda) => {
         :produtos="produtos"
         :caixaStatus="caixaStatus"
         :carrinho="carrinho"
+        :isDono="usuarioLogado?.cargo === 'DONO'"
         @add-to-cart="adicionarAoCarrinho"
         @remove-from-cart="removerDoCarrinho"
         @update-cart-qty="atualizarQtdCarrinho"
@@ -421,6 +459,7 @@ const abrirCancelamento = (venda) => {
         @finalizar-venda="finalizarVenda"
         @abrir-modal-stock="isStockOpen = true"
         @abrir-modal-novo-produto="isNovoProdutoOpen = true"
+        @abrir-modal-editar-produto="abrirModalEditarProduto"
         @abrir-modal-sangria="isSangriaOpen = true"
         @abrir-historico="currentTab = 'vendas'"
         @abrir-caixa="abrirCaixa"
@@ -430,6 +469,7 @@ const abrirCancelamento = (venda) => {
       <HistoricoVendasView 
         v-else-if="currentTab === 'vendas'"
         :vendas="vendas"
+        :caixaStatus="caixaStatus"
         :isDono="usuarioLogado?.cargo === 'DONO'"
         :loading="loadingAcao"
         @atualizar="carregarDados"
@@ -495,6 +535,15 @@ const abrirCancelamento = (venda) => {
       @close="isNovoProdutoOpen = false"
       @salvar-produto="salvarProduto"
       @salvar-categoria="salvarCategoria"
+    />
+
+    <EditarProdutoModal 
+      :isOpen="isEditarProdutoOpen"
+      :produto="produtoParaEditar"
+      :categorias="categorias"
+      :loading="loadingAcao"
+      @close="isEditarProdutoOpen = false"
+      @salvar-edicao="salvarEdicaoProduto"
     />
 
     <NovoOperadorModal 

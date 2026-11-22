@@ -52,6 +52,7 @@ class Venda(models.Model):
         ('TPA', 'Multicaixa TPA'),
         ('EXPRESS', 'Multicaixa Express'),
         ('TRANSFERENCIA', 'Transferência Bancária'),
+        ('MISTO', 'Pagamento Misto (Dinheiro + TPA/Outro)'),
     ]
 
     STATUS_CHOICES = [
@@ -65,6 +66,13 @@ class Venda(models.Model):
     
     total = models.DecimalField(max_digits=12, decimal_places=2, verbose_name="Total da Venda (Kz)")
     forma_pagamento = models.CharField(max_length=20, choices=FORMA_PAGAMENTO_CHOICES, default='DINHEIRO')
+    
+    # Detalhes para Pagamento Misto ou Troco
+    valor_dinheiro = models.DecimalField(max_digits=12, decimal_places=2, default=0.00, verbose_name="Parte em Dinheiro (Kz)")
+    valor_tpa = models.DecimalField(max_digits=12, decimal_places=2, default=0.00, verbose_name="Parte em TPA / Digital (Kz)")
+    valor_entregue = models.DecimalField(max_digits=12, decimal_places=2, default=0.00, verbose_name="Valor Entregue pelo Cliente")
+    troco = models.DecimalField(max_digits=12, decimal_places=2, default=0.00, verbose_name="Troco Devolvido")
+    
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='CONCLUIDA')
     
     motivo_cancelamento = models.CharField(max_length=255, blank=True, null=True)

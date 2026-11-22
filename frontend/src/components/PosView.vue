@@ -2,9 +2,22 @@
 import { ref, computed } from 'vue'
 
 const props = defineProps({
-  produtos: Array,
-  caixaStatus: Object,
-  carrinho: Array
+  produtos: {
+    type: Array,
+    default: () => []
+  },
+  caixaStatus: {
+    type: Object,
+    default: null
+  },
+  carrinho: {
+    type: Array,
+    default: () => []
+  },
+  isDono: {
+    type: Boolean,
+    default: false
+  }
 })
 
 const emit = defineEmits([
@@ -15,6 +28,7 @@ const emit = defineEmits([
   'finalizar-venda',
   'abrir-modal-stock',
   'abrir-modal-novo-produto',
+  'abrir-modal-editar-produto',
   'abrir-modal-sangria',
   'abrir-historico',
   'abrir-caixa'
@@ -24,6 +38,86 @@ const busca = ref('')
 const categoriaAtiva = ref('TODAS')
 const formaPagamento = ref('DINHEIRO')
 const valorFundoAbertura = ref(20000)
+
+// Calculadora de Troco e Pagamento Misto
+const valorEntregue = ref(null)
+const mistoDinheiro = ref(null)
+const mistoTpa = ref(null)
+
+const formatKz = (val) => {
+  return Number(val || 0).toLocaleString('pt-AO') + ' Kz'
+}
+
+const totalVenda = computed(() => {
+  return props.carrinho.reduce((sum, item) => sum + (item.produto.preco_venda * item.quantidade), 0)
+})
+
+const trocoCalculado = computed(() => {
+  if (formaPagamento.value === 'DINHEIRO' && valorEntregue.value) {
+    const diff = Number(valorEntregue.value) - totalVenda.value
+    return diff > 0 ? diff : 0
+  }
+  return 0
+})
+
+const totalMistoDigitado = computed(() => {
+  return Number(mistoDinheiro.value || 0) + Number(mistoTpa.value || 0)
+})
+
+const diferencaMisto = computed(() => {
+  return totalVenda.value - totalMistoDigitado.value
+})
+
+const autoPreencherTpa = () => {
+  const din = Number(mistoDinheiro.value || 0)
+  const restante = Math.max(0, totalVenda.value - din)
+  mistoTpa.value = restante
+}
+
+// Atalho rápido de leitor de código de barras
+const onBuscaKeydown = (e) => {
+  if (e.key === 'Enter' && busca.value.trim()) {
+    const termo = busca.value.trim().toLowerCase()
+    const match = props.produtos.find(p => 
+      (p.codigo_barras && p.codigo_barras.toLowerCase() === termo) ||
+      p.nome.toLowerCase() === termo
+    )
+    if (match && match.stock_atual > 0) {
+      emit('add-to-cart', match)
+      busca.value = ''
+    }
+  }
+}
+
+const concluirVendaClicada = () => {
+  if (props.carrinho.length === 0) return
+
+  if (formaPagamento.value === 'MISTO') {
+    const din = Number(mistoDinheiro.value || 0)
+    const tpa = Number(mistoTpa.value || 0)
+    if ((din + tpa) < totalVenda.value) {
+      alert(`A soma do Dinheiro (${formatKz(din)}) e TPA (${formatKz(tpa)}) é inferior ao total da venda (${formatKz(totalVenda.value)}).`)
+      return
+    }
+    emit('finalizar-venda', {
+      forma_pagamento: 'MISTO',
+      valor_dinheiro: din,
+      valor_tpa: tpa,
+      valor_entregue: din + tpa,
+      troco: 0
+    })
+    // Resetar campos após venda
+    mistoDinheiro.value = null
+    mistoTpa.value = null
+  } else {
+    emit('finalizar-venda', {
+      forma_pagamento: formaPagamento.value,
+      valor_entregue: Number(valorEntregue.value || totalVenda.value),
+      troco: trocoCalculado.value
+    })
+    valorEntregue.value = null
+  }
+}
 
 const categorias = computed(() => {
   const set = new Set(props.produtos.map(p => p.categoria_nome || 'Geral'))
@@ -38,14 +132,6 @@ const produtosFiltrados = computed(() => {
     return matchBusca && matchCat
   })
 })
-
-const totalVenda = computed(() => {
-  return props.carrinho.reduce((sum, item) => sum + (item.produto.preco_venda * item.quantidade), 0)
-})
-
-const formatKz = (val) => {
-  return Number(val || 0).toLocaleString('pt-AO') + ' Kz'
-}
 </script>
 
 <template>
@@ -84,7 +170,7 @@ const formatKz = (val) => {
     <!-- Interface Ativa do Balcão -->
     <div v-else class="grid grid-cols-1 lg:grid-cols-12 gap-5">
       
-      <!-- Coluna da Esquerda: Catálogo de Produtos (7 ou 8 cols) -->
+      <!-- Coluna da Esquerda: Catálogo de Produtos (8 cols) -->
       <div class="lg:col-span-8 flex flex-col gap-4">
         
         <!-- Barra de Busca e Atalhos de Operação do Balcão -->
@@ -93,8 +179,9 @@ const formatKz = (val) => {
             <span class="absolute left-3.5 top-3 text-slate-500 text-sm">🔍</span>
             <input 
               v-model="busca"
+              @keydown="onBuscaKeydown"
               type="text" 
-              placeholder="Pesquisar produto ou código de barras..." 
+              placeholder="Pesquisar produto ou ler código de barras (Enter)..." 
               class="w-full bg-slate-900 border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
             />
           </div>
@@ -159,14 +246,25 @@ const formatKz = (val) => {
                 <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-slate-800 text-slate-400">
                   {{ prod.categoria_nome }}
                 </span>
-                <span 
-                  class="text-[11px] font-bold px-1.5 py-0.5 rounded"
-                  :class="prod.stock_atual <= prod.stock_minimo 
-                    ? 'bg-rose-500/10 text-rose-400 border border-rose-500/20' 
-                    : 'bg-slate-800 text-slate-300'"
-                >
-                  {{ prod.stock_atual }} un
-                </span>
+                <div class="flex items-center gap-1">
+                  <!-- Botão de Editar para o Dono -->
+                  <button 
+                    v-if="props.isDono"
+                    @click.stop="emit('abrir-modal-editar-produto', prod)"
+                    class="w-6 h-6 rounded bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-slate-400 flex items-center justify-center text-[10px] transition-colors"
+                    title="Editar Preço e Detalhes"
+                  >
+                    ✏️
+                  </button>
+                  <span 
+                    class="text-[11px] font-bold px-1.5 py-0.5 rounded"
+                    :class="prod.stock_atual <= prod.stock_minimo 
+                      ? 'bg-rose-500/10 text-rose-400 border border-rose-500/20' 
+                      : 'bg-slate-800 text-slate-300'"
+                  >
+                    {{ prod.stock_atual }} un
+                  </span>
+                </div>
               </div>
               <h3 class="font-bold text-sm text-slate-100 group-hover:text-emerald-400 transition-colors line-clamp-2">
                 {{ prod.nome }}
@@ -207,7 +305,7 @@ const formatKz = (val) => {
           </div>
 
           <!-- Lista de Itens do Carrinho -->
-          <div class="flex-1 overflow-y-auto py-3 space-y-2.5 max-h-[350px]">
+          <div class="flex-1 overflow-y-auto py-3 space-y-2.5 max-h-[300px]">
             <div v-if="carrinho.length === 0" class="py-12 text-center text-slate-500 text-xs">
               Toque nos produtos à esquerda para adicionar à venda.
             </div>
@@ -264,27 +362,27 @@ const formatKz = (val) => {
                 <button
                   type="button"
                   @click="formaPagamento = 'DINHEIRO'"
-                  class="py-2 px-3 rounded-lg text-xs font-bold border transition-all flex items-center justify-center gap-1.5"
+                  class="py-2 px-2 rounded-lg text-xs font-bold border transition-all flex items-center justify-center gap-1"
                   :class="formaPagamento === 'DINHEIRO' 
                     ? 'bg-emerald-500/10 border-emerald-500 text-emerald-400' 
                     : 'bg-slate-950 border-slate-800 text-slate-400'"
                 >
-                  💵 Dinheiro Vivo
+                  💵 Dinheiro
                 </button>
                 <button
                   type="button"
                   @click="formaPagamento = 'TPA'"
-                  class="py-2 px-3 rounded-lg text-xs font-bold border transition-all flex items-center justify-center gap-1.5"
+                  class="py-2 px-2 rounded-lg text-xs font-bold border transition-all flex items-center justify-center gap-1"
                   :class="formaPagamento === 'TPA' 
                     ? 'bg-emerald-500/10 border-emerald-500 text-emerald-400' 
                     : 'bg-slate-950 border-slate-800 text-slate-400'"
                 >
-                  💳 Multicaixa TPA
+                  💳 TPA
                 </button>
                 <button
                   type="button"
                   @click="formaPagamento = 'EXPRESS'"
-                  class="py-2 px-3 rounded-lg text-xs font-bold border transition-all flex items-center justify-center gap-1.5"
+                  class="py-2 px-2 rounded-lg text-xs font-bold border transition-all flex items-center justify-center gap-1"
                   :class="formaPagamento === 'EXPRESS' 
                     ? 'bg-emerald-500/10 border-emerald-500 text-emerald-400' 
                     : 'bg-slate-950 border-slate-800 text-slate-400'"
@@ -294,13 +392,79 @@ const formatKz = (val) => {
                 <button
                   type="button"
                   @click="formaPagamento = 'TRANSFERENCIA'"
-                  class="py-2 px-3 rounded-lg text-xs font-bold border transition-all flex items-center justify-center gap-1.5"
+                  class="py-2 px-2 rounded-lg text-xs font-bold border transition-all flex items-center justify-center gap-1"
                   :class="formaPagamento === 'TRANSFERENCIA' 
                     ? 'bg-emerald-500/10 border-emerald-500 text-emerald-400' 
                     : 'bg-slate-950 border-slate-800 text-slate-400'"
                 >
-                  🏦 Transferência
+                  🏦 Transf.
                 </button>
+                <button
+                  type="button"
+                  @click="formaPagamento = 'MISTO'"
+                  class="col-span-2 py-2 px-2 rounded-lg text-xs font-bold border transition-all flex items-center justify-center gap-1.5"
+                  :class="formaPagamento === 'MISTO' 
+                    ? 'bg-amber-500/10 border-amber-500 text-amber-400' 
+                    : 'bg-slate-950 border-slate-800 text-slate-400'"
+                >
+                  🔀 Misto (Dinheiro + TPA)
+                </button>
+              </div>
+            </div>
+
+            <!-- Calculadora de Troco para Dinheiro Vivo -->
+            <div v-if="formaPagamento === 'DINHEIRO'" class="bg-slate-950 p-2.5 rounded-xl border border-slate-800 space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <label class="text-[11px] font-bold text-slate-400">Valor Entregue (Kz):</label>
+                <input 
+                  type="number"
+                  v-model="valorEntregue"
+                  :placeholder="String(totalVenda)"
+                  class="w-32 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-right font-bold text-white focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+              <div v-if="valorEntregue && trocoCalculado > 0" class="flex items-center justify-between text-xs pt-1 border-t border-slate-800">
+                <span class="text-amber-400 font-bold">Troco a Devolver:</span>
+                <span class="text-sm font-black text-amber-400">{{ formatKz(trocoCalculado) }}</span>
+              </div>
+            </div>
+
+            <!-- Divisão de Pagamento Misto -->
+            <div v-if="formaPagamento === 'MISTO'" class="bg-slate-950 p-2.5 rounded-xl border border-slate-800 space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <label class="text-[11px] font-bold text-slate-400">💵 Dinheiro (Kz):</label>
+                <input 
+                  type="number"
+                  v-model="mistoDinheiro"
+                  placeholder="0"
+                  class="w-28 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-right font-bold text-emerald-400 focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <label class="text-[11px] font-bold text-slate-400">💳 TPA / Multicaixa (Kz):</label>
+                <div class="flex items-center gap-1">
+                  <input 
+                    type="number"
+                    v-model="mistoTpa"
+                    placeholder="0"
+                    class="w-28 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-right font-bold text-blue-400 focus:outline-none focus:border-blue-500"
+                  />
+                  <button 
+                    type="button"
+                    @click="autoPreencherTpa"
+                    class="px-1.5 py-1 text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-300 rounded font-semibold"
+                    title="Preencher restante automaticamente"
+                  >
+                    Resto
+                  </button>
+                </div>
+              </div>
+
+              <div class="pt-1 border-t border-slate-800 text-[11px] flex items-center justify-between">
+                <span class="text-slate-400">Digitado: <strong>{{ formatKz(totalMistoDigitado) }}</strong></span>
+                <span :class="diferencaMisto <= 0 ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'">
+                  {{ diferencaMisto <= 0 ? '✓ Total Coberto' : `Faltam ${formatKz(diferencaMisto)}` }}
+                </span>
               </div>
             </div>
 
@@ -315,7 +479,7 @@ const formatKz = (val) => {
             <!-- Botão de Ação -->
             <button
               :disabled="carrinho.length === 0"
-              @click="emit('finalizar-venda', formaPagamento)"
+              @click="concluirVendaClicada"
               class="w-full py-3.5 rounded-xl font-black text-sm tracking-wide transition-all shadow-lg active:scale-98"
               :class="carrinho.length > 0 
                 ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-emerald-500/20' 
