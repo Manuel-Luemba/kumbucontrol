@@ -74,6 +74,16 @@ const isDono = computed(() => {
         >
           📊 Dono & Auditoria
         </button>
+
+        <!-- Aba de SuperAdmin SaaS: Apenas visível para o Administrador da Plataforma (Manuel) -->
+        <button 
+          v-if="usuarioLogado?.is_superuser"
+          @click="emit('change-tab', 'saas')"
+          class="px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5"
+          :class="currentTab === 'saas' ? 'bg-purple-600 text-white shadow-sm font-bold' : 'text-purple-400 hover:text-purple-300'"
+        >
+          🏢 Gestão SaaS / Lojas
+        </button>
       </nav>
 
       <!-- Botões de Ação Rápida de Caixa & Perfil do Utilizador -->

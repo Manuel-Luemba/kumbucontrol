@@ -276,6 +276,7 @@ def login(request, data: LoginSchema):
             "username": user.username,
             "first_name": user.first_name or user.username,
             "last_name": user.last_name or "",
+            "is_superuser": bool(user.is_superuser),
             "cargo": perfil.cargo if perfil else ("DONO" if user.is_superuser else "OPERADOR"),
             "empresa_id": empresa.id if empresa else None,
             "empresa_nome": empresa.nome if empresa else "Administração Global",
@@ -297,6 +298,7 @@ def obter_meu_perfil(request):
         "username": user.username,
         "first_name": user.first_name or user.username,
         "last_name": user.last_name or "",
+        "is_superuser": bool(user.is_superuser),
         "cargo": perfil.cargo if perfil else ("DONO" if user.is_superuser else "OPERADOR"),
         "empresa_id": empresa.id if empresa else None,
         "empresa_nome": empresa.nome if empresa else "Administração Global",
@@ -975,4 +977,155 @@ def obter_resumo_dono(request):
             }
             for f in fechos_recentes
         ]
+    }
+
+# -------------------------------------------------------------
+# ROTAS: ADMINISTRAÇÃO SAAS MASTER (Apenas SuperAdmin / Manuel)
+# -------------------------------------------------------------
+
+class CriarEmpresaSaaSSchema(Schema):
+    nome_empresa: str
+    telefone_dono: str
+    endereco: Optional[str] = ""
+    plano: str = "TESTE"  # TESTE, BASICO, PRO, ILIMITADO
+    max_usuarios: int = 2
+    username_dono: str
+    nome_dono: str
+    password_dono: str
+
+class EditarEmpresaSaaSSchema(Schema):
+    nome_empresa: Optional[str] = None
+    telefone_dono: Optional[str] = None
+    endereco: Optional[str] = None
+    plano: Optional[str] = None
+    max_usuarios: Optional[int] = None
+    ativo: Optional[bool] = None
+
+@api.get("/saas/empresas", auth=auth_bearer, tags=["SaaS Admin"])
+def listar_empresas_saas(request):
+    if not request.auth_user.is_superuser:
+        return api.create_response(request, {"erro": "Acesso negado: apenas o Administrador Global (SuperAdmin) tem acesso a esta área."}, status=403)
+    
+    empresas = Empresa.objects.prefetch_related('usuarios__user', 'vendas').all().order_by('-id')
+    resultado = []
+    
+    for emp in empresas:
+        dono_perfil = emp.usuarios.filter(cargo='DONO').select_related('user').first()
+        vendas_concluidas = emp.vendas.filter(status='CONCLUIDA')
+        faturado_total = sum(v.total for v in vendas_concluidas)
+        
+        resultado.append({
+            "id": emp.id,
+            "nome": emp.nome,
+            "telefone_dono": emp.telefone_dono,
+            "endereco": emp.endereco or "",
+            "plano": emp.plano,
+            "plano_display": emp.get_plano_display(),
+            "max_usuarios": emp.max_usuarios,
+            "total_usuarios": emp.usuarios.count(),
+            "ativo": emp.ativo,
+            "created_at": emp.created_at.strftime("%d/%m/%Y"),
+            "dono_username": dono_perfil.user.username if dono_perfil else "Sem dono",
+            "dono_nome": (dono_perfil.user.first_name or dono_perfil.user.username) if dono_perfil else "",
+            "total_vendas": vendas_concluidas.count(),
+            "faturado_total": float(faturado_total)
+        })
+        
+    return resultado
+
+@api.post("/saas/empresas", auth=auth_bearer, tags=["SaaS Admin"])
+def criar_empresa_saas(request, data: CriarEmpresaSaaSSchema):
+    if not request.auth_user.is_superuser:
+        return api.create_response(request, {"erro": "Acesso negado: apenas o SuperAdmin pode cadastrar novas empresas."}, status=403)
+    
+    nome_emp = data.nome_empresa.strip()
+    username_dono = data.username_dono.strip().lower()
+    
+    if not nome_emp:
+        return {"erro": "O nome da empresa/loja é obrigatório."}
+    if not username_dono:
+        return {"erro": "O nome de utilizador do Dono é obrigatório."}
+    if len(data.password_dono.strip()) < 4:
+        return {"erro": "A palavra-passe deve ter pelo menos 4 caracteres."}
+        
+    if User.objects.filter(username=username_dono).exists():
+        return {"erro": f"O utilizador '{username_dono}' já se encontra registado. Escolha outro username."}
+        
+    with transaction.atomic():
+        # 1. Criar Empresa
+        empresa = Empresa.objects.create(
+            nome=nome_emp,
+            telefone_dono=data.telefone_dono.strip(),
+            endereco=data.endereco.strip() if data.endereco else "",
+            plano=data.plano,
+            max_usuarios=max(1, data.max_usuarios),
+            ativo=True
+        )
+        
+        # 2. Criar Utilizador Dono
+        user_dono = User.objects.create_user(
+            username=username_dono,
+            first_name=data.nome_dono.strip() or username_dono,
+            password=data.password_dono.strip()
+        )
+        
+        # 3. Criar Perfil de Dono
+        PerfilUsuario.objects.create(
+            user=user_dono,
+            empresa=empresa,
+            cargo='DONO',
+            telefone=data.telefone_dono.strip()
+        )
+        
+        # 4. Criar Categorias Iniciais Padrão
+        Categoria.objects.create(empresa=empresa, nome="Bebidas")
+        Categoria.objects.create(empresa=empresa, nome="Alimentação Básica")
+        Categoria.objects.create(empresa=empresa, nome="Higiene e Limpeza")
+        
+    return {
+        "sucesso": True,
+        "mensagem": f"Empresa '{empresa.nome}' registada com sucesso! O dono '{user_dono.username}' já pode aceder ao sistema.",
+        "empresa_id": empresa.id
+    }
+
+@api.post("/saas/empresas/{empresa_id}/toggle-status", auth=auth_bearer, tags=["SaaS Admin"])
+def toggle_status_empresa(request, empresa_id: int):
+    if not request.auth_user.is_superuser:
+        return api.create_response(request, {"erro": "Acesso negado: apenas o SuperAdmin pode alterar status de empresas."}, status=403)
+        
+    empresa = get_object_or_404(Empresa, id=empresa_id)
+    empresa.ativo = not empresa.ativo
+    empresa.save()
+    
+    estado = "ativada" if empresa.ativo else "suspensa/bloqueada"
+    return {
+        "sucesso": True,
+        "ativo": empresa.ativo,
+        "mensagem": f"A loja '{empresa.nome}' foi {estado} com sucesso!"
+    }
+
+@api.put("/saas/empresas/{empresa_id}", auth=auth_bearer, tags=["SaaS Admin"])
+def editar_empresa_saas(request, empresa_id: int, data: EditarEmpresaSaaSSchema):
+    if not request.auth_user.is_superuser:
+        return api.create_response(request, {"erro": "Acesso negado: apenas o SuperAdmin pode editar empresas."}, status=403)
+        
+    empresa = get_object_or_404(Empresa, id=empresa_id)
+    
+    if data.nome_empresa is not None and data.nome_empresa.strip():
+        empresa.nome = data.nome_empresa.strip()
+    if data.telefone_dono is not None and data.telefone_dono.strip():
+        empresa.telefone_dono = data.telefone_dono.strip()
+    if data.endereco is not None:
+        empresa.endereco = data.endereco.strip()
+    if data.plano is not None:
+        empresa.plano = data.plano
+    if data.max_usuarios is not None and data.max_usuarios > 0:
+        empresa.max_usuarios = data.max_usuarios
+    if data.ativo is not None:
+        empresa.ativo = data.ativo
+        
+    empresa.save()
+    return {
+        "sucesso": True,
+        "mensagem": f"Dados da loja '{empresa.nome}' atualizados com sucesso!"
     }

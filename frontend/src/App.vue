@@ -15,6 +15,8 @@ import SangriaModal from './components/SangriaModal.vue'
 import NovoProdutoModal from './components/NovoProdutoModal.vue'
 import EditarProdutoModal from './components/EditarProdutoModal.vue'
 import NovoOperadorModal from './components/NovoOperadorModal.vue'
+import SaasAdminView from './components/SaasAdminView.vue'
+import NovaEmpresaModal from './components/NovaEmpresaModal.vue'
 
 // Sessão do Utilizador
 const usuarioLogado = ref(null)
@@ -39,6 +41,8 @@ const isNovoProdutoOpen = ref(false)
 const isEditarProdutoOpen = ref(false)
 const produtoParaEditar = ref(null)
 const isNovoOperadorOpen = ref(false)
+const empresasSaas = ref([])
+const isNovaEmpresaOpen = ref(false)
 
 const vendaSelecionada = ref(null)
 const notificacaoSucesso = ref(null)
@@ -91,6 +95,11 @@ const carregarDados = async (tentativas = 3) => {
 
     if (resDono) resumoDono.value = resDono.data
     if (resEquipa) equipa.value = resEquipa.data
+
+    // Se for SuperAdmin, carrega também as lojas para o painel SaaS
+    if (usuarioLogado.value.is_superuser) {
+      carregarEmpresasSaas()
+    }
 
   } catch (err) {
     console.error('Erro ao conectar com KumbuControl API:', err)
@@ -402,6 +411,53 @@ const salvarEdicaoProduto = async (produtoId, dados) => {
     loadingAcao.value = false
   }
 }
+
+// Gestão SaaS Master (Apenas SuperAdmin / Manuel)
+const carregarEmpresasSaas = async () => {
+  if (!usuarioLogado.value?.is_superuser) return
+  try {
+    const res = await axios.get('/api/saas/empresas')
+    empresasSaas.value = res.data
+  } catch (err) {
+    console.error('Erro ao carregar empresas SaaS:', err)
+  }
+}
+
+const cadastrarNovaEmpresa = async (dadosEmpresa) => {
+  try {
+    loadingAcao.value = true
+    const res = await axios.post('/api/saas/empresas', dadosEmpresa)
+    if (res.data.erro) {
+      alert(res.data.erro)
+      return
+    }
+    isNovaEmpresaOpen.value = false
+    alert(res.data.mensagem)
+    await carregarEmpresasSaas()
+  } catch (err) {
+    const msg = err.response?.data?.erro || 'Erro ao cadastrar empresa.'
+    alert(msg)
+  } finally {
+    loadingAcao.value = false
+  }
+}
+
+const toggleStatusEmpresa = async (empresaId) => {
+  try {
+    loadingAcao.value = true
+    const res = await axios.post(`/api/saas/empresas/${empresaId}/toggle-status`)
+    if (res.data.erro) {
+      alert(res.data.erro)
+      return
+    }
+    alert(res.data.mensagem)
+    await carregarEmpresasSaas()
+  } catch (err) {
+    alert('Erro ao alterar status da empresa.')
+  } finally {
+    loadingAcao.value = false
+  }
+}
 </script>
 
 <template>
@@ -499,9 +555,25 @@ const salvarEdicaoProduto = async (produtoId, dados) => {
         @abrir-modal-operador="isNovoOperadorOpen = true"
       />
 
+      <!-- 4. Painel SuperAdmin SaaS (Apenas para o Manuel / SuperAdmin da Plataforma) -->
+      <SaasAdminView 
+        v-else-if="currentTab === 'saas' && usuarioLogado.is_superuser"
+        :empresas="empresasSaas"
+        :loading="loadingAcao"
+        @atualizar="carregarEmpresasSaas"
+        @abrir-modal-nova-empresa="isNovaEmpresaOpen = true"
+        @toggle-status-empresa="toggleStatusEmpresa"
+      />
+
     </main>
 
     <!-- Modais do Sistema -->
+    <NovaEmpresaModal 
+      :isOpen="isNovaEmpresaOpen"
+      :loading="loadingAcao"
+      @close="isNovaEmpresaOpen = false"
+      @cadastrar-empresa="cadastrarNovaEmpresa"
+    />
     <FechoCaixaModal 
       :isOpen="isFechoOpen"
       @close="isFechoOpen = false"

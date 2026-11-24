@@ -13,7 +13,8 @@ def gerar_token_jwt(user: User) -> str:
     payload = {
         "user_id": user.id,
         "username": user.username,
-        "cargo": perfil.cargo if perfil else "OPERADOR",
+        "is_superuser": user.is_superuser,
+        "cargo": perfil.cargo if perfil else ("DONO" if user.is_superuser else "OPERADOR"),
         "empresa_id": perfil.empresa_id if perfil else None,
         "exp": datetime.utcnow() + timedelta(hours=JWT_EXPIRATION_HOURS),
         "iat": datetime.utcnow(),
