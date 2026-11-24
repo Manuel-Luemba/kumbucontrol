@@ -782,8 +782,11 @@ def realizar_venda(request, data: CriarVendaSchema):
             # Validação estrita: DINHEIRO + TPA tem de ser rigorosamente igual ao total da venda
             if (v_dinheiro + v_tpa) != total_venda:
                 return {"erro": f"No pagamento misto, a soma de Dinheiro ({v_dinheiro} Kz) e TPA ({v_tpa} Kz) tem de ser exatamente igual ao total da venda ({total_venda} Kz)."}
-            v_entregue = total_venda
-            v_troco = Decimal('0.00')
+            if v_entregue > total_venda:
+                v_troco = v_entregue - total_venda
+            else:
+                v_entregue = total_venda
+                v_troco = Decimal('0.00')
 
         venda = Venda.objects.create(
             empresa=empresa,

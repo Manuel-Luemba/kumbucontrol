@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 
 const props = defineProps({
   produtos: {
@@ -43,6 +43,7 @@ const valorFundoAbertura = ref(20000)
 const valorEntregue = ref(null)
 const mistoDinheiro = ref(null)
 const mistoTpa = ref(null)
+const mistoNotaEntregue = ref(null)
 
 const formatKz = (val) => {
   return Number(val || 0).toLocaleString('pt-AO') + ' Kz'
@@ -60,12 +61,34 @@ const trocoCalculado = computed(() => {
   return 0
 })
 
+const trocoMistoCalculado = computed(() => {
+  if (formaPagamento.value === 'MISTO' && mistoNotaEntregue.value) {
+    const diff = Number(mistoNotaEntregue.value) - Number(mistoDinheiro.value || 0)
+    return diff > 0 ? diff : 0
+  }
+  return 0
+})
+
+const autoAjustarTpa = () => {
+  const din = Number(mistoDinheiro.value || 0)
+  mistoTpa.value = Math.max(0, totalVenda.value - din)
+}
+
+// Sincronizar automaticamente quando a quantidade ou itens do carrinho forem alterados
+watch(totalVenda, (novoTotal) => {
+  if (formaPagamento.value === 'MISTO') {
+    const din = Number(mistoDinheiro.value || 0)
+    mistoTpa.value = Math.max(0, novoTotal - din)
+  }
+})
+
 const selecionarFormaPagamento = (forma) => {
   formaPagamento.value = forma
   if (forma === 'MISTO') {
     // Inicializa: 0 em dinheiro e o total no TPA para a conta fechar de imediato
     mistoDinheiro.value = 0
     mistoTpa.value = totalVenda.value
+    mistoNotaEntregue.value = null
   }
 }
 
@@ -138,16 +161,26 @@ const concluirVendaClicada = () => {
       alert(`A soma de Dinheiro (${formatKz(din)}) e TPA (${formatKz(tpa)}) tem de ser rigorosamente igual a ${formatKz(totalVenda.value)}.`)
       return
     }
+
+    const notaEntregue = Number(mistoNotaEntregue.value || din)
+    if (notaEntregue < din) {
+      alert(`A nota entregue (${formatKz(notaEntregue)}) não pode ser inferior ao valor a pagar em dinheiro (${formatKz(din)}).`)
+      return
+    }
+
+    const troco = trocoMistoCalculado.value
+
     emit('finalizar-venda', {
       forma_pagamento: 'MISTO',
       valor_dinheiro: din,
       valor_tpa: tpa,
-      valor_entregue: totalVenda.value,
-      troco: 0
+      valor_entregue: tpa + notaEntregue,
+      troco: troco
     })
     // Resetar campos após venda
     mistoDinheiro.value = null
     mistoTpa.value = null
+    mistoNotaEntregue.value = null
   } else {
     emit('finalizar-venda', {
       forma_pagamento: formaPagamento.value,
@@ -470,9 +503,20 @@ const produtosFiltrados = computed(() => {
 
             <!-- Divisão de Pagamento Misto -->
             <div v-if="formaPagamento === 'MISTO'" class="bg-slate-950 p-3 rounded-xl border border-slate-800 space-y-2.5">
-              <div class="text-[11px] text-slate-400 font-semibold">
-                Divida o valor total ({{ formatKz(totalVenda) }}):
+              <div class="flex items-center justify-between text-[11px] text-slate-400 font-semibold">
+                <span>Divida o total ({{ formatKz(totalVenda) }}):</span>
+                <button 
+                  v-if="!mistoValido"
+                  type="button"
+                  @click="autoAjustarTpa"
+                  class="px-2 py-0.5 rounded bg-blue-500/20 hover:bg-blue-500 text-blue-300 hover:text-white text-[10px] font-bold transition-all flex items-center gap-1 active:scale-95"
+                  title="Ajustar TPA automaticamente para fechar a conta"
+                >
+                  ⚡ Auto-Ajustar TPA
+                </button>
               </div>
+
+              <!-- Dinheiro e TPA -->
               <div class="flex items-center justify-between gap-2">
                 <label class="text-[11px] font-bold text-slate-300">💵 Dinheiro (Kz):</label>
                 <input 
@@ -494,17 +538,45 @@ const produtosFiltrados = computed(() => {
                 />
               </div>
 
+              <!-- Nota entregue para cálculo de troco (se cliente deu nota maior) -->
+              <div v-if="mistoValido && Number(mistoDinheiro || 0) > 0" class="pt-2 border-t border-slate-800/80 space-y-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[10px] text-slate-400 font-semibold">Nota entregue em dinheiro:</span>
+                  <input 
+                    type="number"
+                    v-model="mistoNotaEntregue"
+                    :placeholder="String(mistoDinheiro)"
+                    class="w-28 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-right font-bold text-white focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+                <div v-if="trocoMistoCalculado > 0" class="flex items-center justify-between text-xs pt-1 border-t border-slate-800">
+                  <span class="text-amber-400 font-bold">Troco a Devolver:</span>
+                  <span class="text-xs font-black text-amber-400">{{ formatKz(trocoMistoCalculado) }}</span>
+                </div>
+              </div>
+
               <!-- Indicador de Validação Rígida -->
               <div class="pt-2 border-t border-slate-800 text-[11px] flex items-center justify-between">
                 <span class="text-slate-400">Soma: <strong>{{ formatKz(totalMistoDigitado) }}</strong></span>
-                <span 
-                  class="font-black text-[11px] px-2 py-0.5 rounded"
-                  :class="mistoValido 
-                    ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' 
-                    : 'bg-rose-500/10 text-rose-400 border border-rose-500/20'"
-                >
-                  {{ statusMistoTexto }}
-                </span>
+                <div class="flex items-center gap-1.5">
+                  <button 
+                    v-if="!mistoValido"
+                    type="button"
+                    @click="autoAjustarTpa"
+                    class="px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500 text-amber-300 hover:text-slate-950 text-[10px] font-bold transition-all active:scale-95"
+                    title="Ajustar automaticamente"
+                  >
+                    ⚡ Ajustar
+                  </button>
+                  <span 
+                    class="font-black text-[11px] px-2 py-0.5 rounded"
+                    :class="mistoValido 
+                      ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' 
+                      : 'bg-rose-500/10 text-rose-400 border border-rose-500/20'"
+                  >
+                    {{ statusMistoTexto }}
+                  </span>
+                </div>
               </div>
             </div>
 

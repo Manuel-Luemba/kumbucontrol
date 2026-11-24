@@ -127,9 +127,15 @@ const imprimir = () => {
               <span>• Em TPA / Multicaixa:</span>
               <span class="font-bold text-slate-900">{{ formatKz(venda.valor_tpa) }}</span>
             </div>
-            <div v-if="venda.troco && Number(venda.troco) > 0" class="flex justify-between pt-1 border-t border-dotted border-slate-200 font-bold text-slate-950">
-              <span>Troco Devolvido:</span>
-              <span class="text-amber-800">{{ formatKz(venda.troco) }}</span>
+            <div v-if="venda.troco && Number(venda.troco) > 0" class="pt-1 border-t border-dotted border-slate-200 text-slate-900 space-y-0.5">
+              <div v-if="venda.valor_entregue && venda.valor_entregue > venda.total" class="flex justify-between text-slate-600">
+                <span>Nota Entregue (Dinheiro):</span>
+                <span>{{ formatKz(venda.valor_entregue - venda.valor_tpa) }}</span>
+              </div>
+              <div class="flex justify-between font-bold">
+                <span>Troco Devolvido:</span>
+                <span class="text-amber-800">{{ formatKz(venda.troco) }}</span>
+              </div>
             </div>
           </div>
 
