@@ -60,6 +60,37 @@ const trocoCalculado = computed(() => {
   return 0
 })
 
+const selecionarFormaPagamento = (forma) => {
+  formaPagamento.value = forma
+  if (forma === 'MISTO') {
+    // Inicializa: 0 em dinheiro e o total no TPA para a conta fechar de imediato
+    mistoDinheiro.value = 0
+    mistoTpa.value = totalVenda.value
+  }
+}
+
+const onMistoDinheiroInput = () => {
+  if (mistoDinheiro.value === '' || mistoDinheiro.value === null) {
+    mistoTpa.value = totalVenda.value
+    return
+  }
+  const din = Number(mistoDinheiro.value)
+  if (din >= 0 && din <= totalVenda.value) {
+    mistoTpa.value = totalVenda.value - din
+  }
+}
+
+const onMistoTpaInput = () => {
+  if (mistoTpa.value === '' || mistoTpa.value === null) {
+    mistoDinheiro.value = totalVenda.value
+    return
+  }
+  const tpa = Number(mistoTpa.value)
+  if (tpa >= 0 && tpa <= totalVenda.value) {
+    mistoDinheiro.value = totalVenda.value - tpa
+  }
+}
+
 const totalMistoDigitado = computed(() => {
   return Number(mistoDinheiro.value || 0) + Number(mistoTpa.value || 0)
 })
@@ -68,11 +99,19 @@ const diferencaMisto = computed(() => {
   return totalVenda.value - totalMistoDigitado.value
 })
 
-const autoPreencherTpa = () => {
+const mistoValido = computed(() => {
+  if (formaPagamento.value !== 'MISTO') return true
   const din = Number(mistoDinheiro.value || 0)
-  const restante = Math.max(0, totalVenda.value - din)
-  mistoTpa.value = restante
-}
+  const tpa = Number(mistoTpa.value || 0)
+  return din >= 0 && tpa >= 0 && (din + tpa) === totalVenda.value
+})
+
+const statusMistoTexto = computed(() => {
+  const diff = totalVenda.value - totalMistoDigitado.value
+  if (diff === 0) return '✓ Total 100% Batido'
+  if (diff > 0) return `Faltam ${formatKz(diff)}`
+  return `Ultrapassou em ${formatKz(Math.abs(diff))}`
+})
 
 // Atalho rápido de leitor de código de barras
 const onBuscaKeydown = (e) => {
@@ -95,15 +134,15 @@ const concluirVendaClicada = () => {
   if (formaPagamento.value === 'MISTO') {
     const din = Number(mistoDinheiro.value || 0)
     const tpa = Number(mistoTpa.value || 0)
-    if ((din + tpa) < totalVenda.value) {
-      alert(`A soma do Dinheiro (${formatKz(din)}) e TPA (${formatKz(tpa)}) é inferior ao total da venda (${formatKz(totalVenda.value)}).`)
+    if ((din + tpa) !== totalVenda.value) {
+      alert(`A soma de Dinheiro (${formatKz(din)}) e TPA (${formatKz(tpa)}) tem de ser rigorosamente igual a ${formatKz(totalVenda.value)}.`)
       return
     }
     emit('finalizar-venda', {
       forma_pagamento: 'MISTO',
       valor_dinheiro: din,
       valor_tpa: tpa,
-      valor_entregue: din + tpa,
+      valor_entregue: totalVenda.value,
       troco: 0
     })
     // Resetar campos após venda
@@ -361,7 +400,7 @@ const produtosFiltrados = computed(() => {
               <div class="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  @click="formaPagamento = 'DINHEIRO'"
+                  @click="selecionarFormaPagamento('DINHEIRO')"
                   class="py-2 px-2 rounded-lg text-xs font-bold border transition-all flex items-center justify-center gap-1"
                   :class="formaPagamento === 'DINHEIRO' 
                     ? 'bg-emerald-500/10 border-emerald-500 text-emerald-400' 
@@ -371,7 +410,7 @@ const produtosFiltrados = computed(() => {
                 </button>
                 <button
                   type="button"
-                  @click="formaPagamento = 'TPA'"
+                  @click="selecionarFormaPagamento('TPA')"
                   class="py-2 px-2 rounded-lg text-xs font-bold border transition-all flex items-center justify-center gap-1"
                   :class="formaPagamento === 'TPA' 
                     ? 'bg-emerald-500/10 border-emerald-500 text-emerald-400' 
@@ -381,7 +420,7 @@ const produtosFiltrados = computed(() => {
                 </button>
                 <button
                   type="button"
-                  @click="formaPagamento = 'EXPRESS'"
+                  @click="selecionarFormaPagamento('EXPRESS')"
                   class="py-2 px-2 rounded-lg text-xs font-bold border transition-all flex items-center justify-center gap-1"
                   :class="formaPagamento === 'EXPRESS' 
                     ? 'bg-emerald-500/10 border-emerald-500 text-emerald-400' 
@@ -391,7 +430,7 @@ const produtosFiltrados = computed(() => {
                 </button>
                 <button
                   type="button"
-                  @click="formaPagamento = 'TRANSFERENCIA'"
+                  @click="selecionarFormaPagamento('TRANSFERENCIA')"
                   class="py-2 px-2 rounded-lg text-xs font-bold border transition-all flex items-center justify-center gap-1"
                   :class="formaPagamento === 'TRANSFERENCIA' 
                     ? 'bg-emerald-500/10 border-emerald-500 text-emerald-400' 
@@ -401,7 +440,7 @@ const produtosFiltrados = computed(() => {
                 </button>
                 <button
                   type="button"
-                  @click="formaPagamento = 'MISTO'"
+                  @click="selecionarFormaPagamento('MISTO')"
                   class="col-span-2 py-2 px-2 rounded-lg text-xs font-bold border transition-all flex items-center justify-center gap-1.5"
                   :class="formaPagamento === 'MISTO' 
                     ? 'bg-amber-500/10 border-amber-500 text-amber-400' 
@@ -430,40 +469,41 @@ const produtosFiltrados = computed(() => {
             </div>
 
             <!-- Divisão de Pagamento Misto -->
-            <div v-if="formaPagamento === 'MISTO'" class="bg-slate-950 p-2.5 rounded-xl border border-slate-800 space-y-2">
+            <div v-if="formaPagamento === 'MISTO'" class="bg-slate-950 p-3 rounded-xl border border-slate-800 space-y-2.5">
+              <div class="text-[11px] text-slate-400 font-semibold">
+                Divida o valor total ({{ formatKz(totalVenda) }}):
+              </div>
               <div class="flex items-center justify-between gap-2">
-                <label class="text-[11px] font-bold text-slate-400">💵 Dinheiro (Kz):</label>
+                <label class="text-[11px] font-bold text-slate-300">💵 Dinheiro (Kz):</label>
                 <input 
                   type="number"
                   v-model="mistoDinheiro"
+                  @input="onMistoDinheiroInput"
                   placeholder="0"
-                  class="w-28 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-right font-bold text-emerald-400 focus:outline-none focus:border-emerald-500"
+                  class="w-32 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-right font-bold text-emerald-400 focus:outline-none focus:border-emerald-500"
                 />
               </div>
               <div class="flex items-center justify-between gap-2">
-                <label class="text-[11px] font-bold text-slate-400">💳 TPA / Multicaixa (Kz):</label>
-                <div class="flex items-center gap-1">
-                  <input 
-                    type="number"
-                    v-model="mistoTpa"
-                    placeholder="0"
-                    class="w-28 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-right font-bold text-blue-400 focus:outline-none focus:border-blue-500"
-                  />
-                  <button 
-                    type="button"
-                    @click="autoPreencherTpa"
-                    class="px-1.5 py-1 text-[10px] bg-slate-800 hover:bg-slate-700 text-slate-300 rounded font-semibold"
-                    title="Preencher restante automaticamente"
-                  >
-                    Resto
-                  </button>
-                </div>
+                <label class="text-[11px] font-bold text-slate-300">💳 TPA / Cartão (Kz):</label>
+                <input 
+                  type="number"
+                  v-model="mistoTpa"
+                  @input="onMistoTpaInput"
+                  placeholder="0"
+                  class="w-32 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-right font-bold text-blue-400 focus:outline-none focus:border-blue-500"
+                />
               </div>
 
-              <div class="pt-1 border-t border-slate-800 text-[11px] flex items-center justify-between">
-                <span class="text-slate-400">Digitado: <strong>{{ formatKz(totalMistoDigitado) }}</strong></span>
-                <span :class="diferencaMisto <= 0 ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'">
-                  {{ diferencaMisto <= 0 ? '✓ Total Coberto' : `Faltam ${formatKz(diferencaMisto)}` }}
+              <!-- Indicador de Validação Rígida -->
+              <div class="pt-2 border-t border-slate-800 text-[11px] flex items-center justify-between">
+                <span class="text-slate-400">Soma: <strong>{{ formatKz(totalMistoDigitado) }}</strong></span>
+                <span 
+                  class="font-black text-[11px] px-2 py-0.5 rounded"
+                  :class="mistoValido 
+                    ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' 
+                    : 'bg-rose-500/10 text-rose-400 border border-rose-500/20'"
+                >
+                  {{ statusMistoTexto }}
                 </span>
               </div>
             </div>
@@ -478,11 +518,11 @@ const produtosFiltrados = computed(() => {
 
             <!-- Botão de Ação -->
             <button
-              :disabled="carrinho.length === 0"
+              :disabled="carrinho.length === 0 || !mistoValido"
               @click="concluirVendaClicada"
               class="w-full py-3.5 rounded-xl font-black text-sm tracking-wide transition-all shadow-lg active:scale-98"
-              :class="carrinho.length > 0 
-                ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-emerald-500/20' 
+              :class="(carrinho.length > 0 && mistoValido) 
+                ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-emerald-500/20 cursor-pointer' 
                 : 'bg-slate-800 text-slate-600 cursor-not-allowed'"
             >
               CONCLUIR VENDA ({{ formatKz(totalVenda) }})

@@ -111,31 +111,37 @@ const imprimir = () => {
         </div>
 
         <!-- Total Final e Detalhes de Troco/Misto -->
-        <div class="pt-3 pb-2 text-[12px] border-b border-dashed border-slate-300 space-y-1">
+        <div class="pt-3 pb-2 text-[12px] border-b border-dashed border-slate-300 space-y-1.5">
           <div class="flex items-center justify-between text-[13px] font-black text-slate-950">
             <span>TOTAL PAGO:</span>
             <span>{{ formatKz(venda.total) }}</span>
           </div>
           
-          <div v-if="venda.forma_pagamento === 'MISTO'" class="text-[10px] text-slate-600 pt-1 border-t border-dotted border-slate-200">
+          <!-- Se Pagamento Misto -->
+          <div v-if="venda.forma_pagamento === 'MISTO'" class="text-[11px] text-slate-700 pt-1 border-t border-dotted border-slate-300 space-y-0.5">
             <div class="flex justify-between">
               <span>• Em Dinheiro:</span>
-              <span>{{ formatKz(venda.valor_dinheiro) }}</span>
+              <span class="font-bold text-slate-900">{{ formatKz(venda.valor_dinheiro) }}</span>
             </div>
             <div class="flex justify-between">
               <span>• Em TPA / Multicaixa:</span>
-              <span>{{ formatKz(venda.valor_tpa) }}</span>
+              <span class="font-bold text-slate-900">{{ formatKz(venda.valor_tpa) }}</span>
+            </div>
+            <div v-if="venda.troco && Number(venda.troco) > 0" class="flex justify-between pt-1 border-t border-dotted border-slate-200 font-bold text-slate-950">
+              <span>Troco Devolvido:</span>
+              <span class="text-amber-800">{{ formatKz(venda.troco) }}</span>
             </div>
           </div>
 
-          <div v-if="venda.valor_entregue && venda.valor_entregue > venda.total" class="text-[11px] text-slate-700 pt-1 border-t border-dotted border-slate-200">
+          <!-- Se Pagamento em Dinheiro com Troco -->
+          <div v-else-if="venda.forma_pagamento === 'DINHEIRO' && venda.troco && Number(venda.troco) > 0" class="text-[11px] text-slate-700 pt-1 border-t border-dotted border-slate-300 space-y-0.5">
             <div class="flex justify-between">
               <span>Valor Entregue:</span>
               <span>{{ formatKz(venda.valor_entregue) }}</span>
             </div>
             <div class="flex justify-between font-bold text-slate-950">
               <span>Troco Devolvido:</span>
-              <span>{{ formatKz(venda.troco) }}</span>
+              <span class="text-amber-800">{{ formatKz(venda.troco) }}</span>
             </div>
           </div>
         </div>

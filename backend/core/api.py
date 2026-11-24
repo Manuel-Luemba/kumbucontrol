@@ -769,12 +769,21 @@ def realizar_venda(request, data: CriarVendaSchema):
 
         if data.forma_pagamento == 'DINHEIRO':
             v_dinheiro = total_venda
+            v_tpa = Decimal('0.00')
+            if v_entregue < total_venda:
+                v_entregue = total_venda
+            v_troco = max(Decimal('0.00'), v_entregue - total_venda)
         elif data.forma_pagamento in ['TPA', 'EXPRESS', 'TRANSFERENCIA']:
             v_tpa = total_venda
+            v_dinheiro = Decimal('0.00')
+            v_entregue = total_venda
+            v_troco = Decimal('0.00')
         elif data.forma_pagamento == 'MISTO':
-            # Validação do total do pagamento misto
-            if (v_dinheiro + v_tpa) < total_venda:
-                return {"erro": f"Soma do Dinheiro ({v_dinheiro} Kz) e TPA ({v_tpa} Kz) é menor que o total da venda ({total_venda} Kz)."}
+            # Validação estrita: DINHEIRO + TPA tem de ser rigorosamente igual ao total da venda
+            if (v_dinheiro + v_tpa) != total_venda:
+                return {"erro": f"No pagamento misto, a soma de Dinheiro ({v_dinheiro} Kz) e TPA ({v_tpa} Kz) tem de ser exatamente igual ao total da venda ({total_venda} Kz)."}
+            v_entregue = total_venda
+            v_troco = Decimal('0.00')
 
         venda = Venda.objects.create(
             empresa=empresa,
