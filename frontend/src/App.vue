@@ -17,6 +17,7 @@ import EditarProdutoModal from './components/EditarProdutoModal.vue'
 import NovoOperadorModal from './components/NovoOperadorModal.vue'
 import SaasAdminView from './components/SaasAdminView.vue'
 import NovaEmpresaModal from './components/NovaEmpresaModal.vue'
+import { tocarSomSucessoVenda, tocarSomErro } from './utils/audio'
 
 // Sessão do Utilizador
 const usuarioLogado = ref(null)
@@ -195,12 +196,14 @@ const finalizarVenda = async (dadosOuForma) => {
     const res = await axios.post('/api/vendas', payload)
 
     if (res.data.erro) {
+      tocarSomErro()
       alert(res.data.erro)
       return
     }
 
     // 1. Limpar imediatamente o carrinho da venda anterior
     limparCarrinho()
+    tocarSomSucessoVenda()
 
     const vendaCriada = res.data.venda
 

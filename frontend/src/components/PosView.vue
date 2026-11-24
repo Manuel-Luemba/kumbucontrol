@@ -1,5 +1,6 @@
 <script setup>
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { tocarBeepScanner } from '../utils/audio'
 
 const props = defineProps({
   produtos: {
@@ -147,6 +148,14 @@ const statusMistoTexto = computed(() => {
   return `Ultrapassou em ${formatKz(Math.abs(diff))}`
 })
 
+const inputBuscaRef = ref(null)
+
+const adicionarProdutoComSom = (prod) => {
+  if (prod.stock_atual <= 0) return
+  tocarBeepScanner()
+  emit('add-to-cart', prod)
+}
+
 // Atalho rápido de leitor de código de barras
 const onBuscaKeydown = (e) => {
   if (e.key === 'Enter' && busca.value.trim()) {
@@ -156,11 +165,47 @@ const onBuscaKeydown = (e) => {
       p.nome.toLowerCase() === termo
     )
     if (match && match.stock_atual > 0) {
+      tocarBeepScanner()
       emit('add-to-cart', match)
       busca.value = ''
     }
   }
 }
+
+// Atalhos Globais de Teclado Profissional
+const handleGlobalKeydown = (e) => {
+  // Ignorar se o utilizador estiver num modal ou se o caixa estiver fechado
+  if (!props.caixaStatus?.aberto) return
+
+  if (e.key === 'F2') {
+    e.preventDefault()
+    inputBuscaRef.value?.focus()
+    inputBuscaRef.value?.select()
+  } else if (e.key === 'F4') {
+    e.preventDefault()
+    selecionarFormaPagamento('DINHEIRO')
+  } else if (e.key === 'F5') {
+    // Evitar recarregar a página do browser durante a venda
+    e.preventDefault()
+    selecionarFormaPagamento('TPA')
+  } else if (e.key === 'F8') {
+    e.preventDefault()
+    selecionarFormaPagamento('MISTO')
+  } else if (e.key === 'F9' || (e.ctrlKey && e.key === 'Enter')) {
+    e.preventDefault()
+    if (props.carrinho.length > 0) {
+      concluirVendaClicada()
+    }
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', handleGlobalKeydown)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('keydown', handleGlobalKeydown)
+})
 
 const concluirVendaClicada = () => {
   if (props.carrinho.length === 0) return
@@ -258,15 +303,28 @@ const produtosFiltrados = computed(() => {
       <!-- Coluna da Esquerda: Catálogo de Produtos (8 cols) -->
       <div class="lg:col-span-8 flex flex-col gap-4">
         
+        <!-- Barra de Atalhos Rápidos de Teclado Profissional -->
+        <div class="hidden sm:flex items-center justify-between text-[11px] text-slate-400 bg-slate-900/60 border border-slate-800/80 px-3 py-1.5 rounded-xl font-mono">
+          <div class="flex items-center gap-3">
+            <span class="flex items-center gap-1"><kbd class="bg-slate-800 px-1.5 py-0.5 rounded text-emerald-400 font-bold border border-slate-700">F2</kbd> Pesquisar</span>
+            <span class="flex items-center gap-1"><kbd class="bg-slate-800 px-1.5 py-0.5 rounded text-emerald-400 font-bold border border-slate-700">F4</kbd> Dinheiro</span>
+            <span class="flex items-center gap-1"><kbd class="bg-slate-800 px-1.5 py-0.5 rounded text-emerald-400 font-bold border border-slate-700">F5</kbd> TPA</span>
+            <span class="flex items-center gap-1"><kbd class="bg-slate-800 px-1.5 py-0.5 rounded text-emerald-400 font-bold border border-slate-700">F8</kbd> Misto</span>
+            <span class="flex items-center gap-1"><kbd class="bg-slate-800 px-1.5 py-0.5 rounded text-emerald-400 font-bold border border-slate-700">F9</kbd> Concluir</span>
+          </div>
+          <span class="text-[10px] text-slate-500 italic">⌨️ Modo Caixa Rápido</span>
+        </div>
+
         <!-- Barra de Busca e Atalhos de Operação do Balcão -->
         <div class="flex flex-col sm:flex-row gap-2.5">
           <div class="relative flex-1">
             <span class="absolute left-3.5 top-3 text-slate-500 text-sm">🔍</span>
             <input 
+              ref="inputBuscaRef"
               v-model="busca"
               @keydown="onBuscaKeydown"
               type="text" 
-              placeholder="Pesquisar produto ou ler código de barras (Enter)..." 
+              placeholder="Pesquisar produto ou ler código de barras (F2 / Enter)..." 
               class="w-full bg-slate-900 border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
             />
           </div>
@@ -322,7 +380,7 @@ const produtosFiltrados = computed(() => {
           <div 
             v-for="prod in produtosFiltrados" 
             :key="prod.id"
-            @click="emit('add-to-cart', prod)"
+            @click="adicionarProdutoComSom(prod)"
             class="group bg-slate-900 border border-slate-800 hover:border-emerald-500/50 rounded-2xl p-3.5 transition-all cursor-pointer flex flex-col justify-between hover:shadow-lg hover:shadow-emerald-500/5 active:scale-95"
             :class="prod.stock_atual <= 0 ? 'opacity-50 pointer-events-none' : ''"
           >
@@ -510,6 +568,29 @@ const produtosFiltrados = computed(() => {
                   class="w-32 bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-right font-bold text-white focus:outline-none focus:border-emerald-500"
                 />
               </div>
+
+              <!-- Botões Rápidos de Cédulas de Angola (Kwanza) -->
+              <div class="pt-1 flex items-center gap-1.5 flex-wrap">
+                <button
+                  type="button"
+                  @click="valorEntregue = totalVenda"
+                  class="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 text-[10px] font-bold text-emerald-400 border border-slate-700 transition-all active:scale-95"
+                  title="Pagamento exato da conta"
+                >
+                  Exato
+                </button>
+                <button
+                  v-for="cedula in [500, 1000, 2000, 5000, 10000]"
+                  :key="cedula"
+                  type="button"
+                  @click="valorEntregue = cedula"
+                  class="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 text-[10px] font-bold text-slate-300 border border-slate-700 transition-all active:scale-95"
+                  :title="`Cédula de ${cedula.toLocaleString('pt-AO')} Kz`"
+                >
+                  {{ cedula.toLocaleString('pt-AO') }}
+                </button>
+              </div>
+
               <div v-if="valorEntregue && trocoCalculado > 0" class="flex items-center justify-between text-xs pt-1 border-t border-slate-800">
                 <span class="text-amber-400 font-bold">Troco a Devolver:</span>
                 <span class="text-sm font-black text-amber-400">{{ formatKz(trocoCalculado) }}</span>
@@ -563,6 +644,24 @@ const produtosFiltrados = computed(() => {
                     :placeholder="String(mistoDinheiro)"
                     class="w-28 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-right font-bold text-white focus:outline-none focus:border-emerald-500"
                   />
+                </div>
+                <div class="flex items-center gap-1.5 flex-wrap pt-0.5">
+                  <button
+                    type="button"
+                    @click="mistoNotaEntregue = Number(mistoDinheiro)"
+                    class="px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 text-[10px] font-bold text-emerald-400 border border-slate-700 active:scale-95"
+                  >
+                    Exato
+                  </button>
+                  <button
+                    v-for="cedula in [1000, 2000, 5000, 10000]"
+                    :key="cedula"
+                    type="button"
+                    @click="mistoNotaEntregue = cedula"
+                    class="px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 text-[10px] font-bold text-slate-300 border border-slate-700 active:scale-95"
+                  >
+                    {{ cedula.toLocaleString('pt-AO') }}
+                  </button>
                 </div>
                 <div v-if="trocoMistoCalculado > 0" class="flex items-center justify-between text-xs pt-1 border-t border-slate-800">
                   <span class="text-amber-400 font-bold">Troco a Devolver:</span>

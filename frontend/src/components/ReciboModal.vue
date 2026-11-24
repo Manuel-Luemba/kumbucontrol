@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue'
+import { ref, computed } from 'vue'
 
 const props = defineProps({
   isOpen: Boolean,
@@ -26,6 +26,48 @@ const formatKz = (val) => {
 
 const imprimir = () => {
   window.print()
+}
+
+// Envio de Talão Digital via WhatsApp ao Cliente
+const enviarPorWhatsApp = () => {
+  const input = prompt('Digite o número de WhatsApp do cliente (Ex: 923123456):')
+  if (!input) return
+  let tel = input.replace(/\D/g, '')
+  if (!tel) return
+
+  // Se tem 9 dígitos (ex: 923000000), adiciona o indicativo de Angola 244
+  if (tel.length === 9) {
+    tel = '244' + tel
+  }
+
+  const v = props.venda
+  const itensTexto = (v.itens || []).map(i => `• ${i.quantidade}x ${i.nome_produto} (${formatKz(i.subtotal)})`).join('\n')
+
+  let detalhePagamento = `💳 Forma: ${v.forma_pagamento}`
+  if (v.forma_pagamento === 'MISTO') {
+    detalhePagamento = `🔀 Pagamento Misto:\n  - Dinheiro: ${formatKz(v.valor_dinheiro)}\n  - TPA: ${formatKz(v.valor_tpa)}`
+  }
+
+  const mensagem = `🧾 *TALÃO DE COMPRA - ${props.empresaNome.toUpperCase()}*
+📍 ${props.empresaEndereco}
+📞 Tel: ${props.empresaTelefone}
+━━━━━━━━━━━━━━━━━━
+🔢 *Venda:* #${v.id}
+🕒 *Data:* ${v.data_hora}
+👤 *Operador:* ${v.operador || 'Caixa'}
+━━━━━━━━━━━━━━━━━━
+🛒 *ARTIGOS:*
+${itensTexto}
+
+💰 *TOTAL PAGO: ${formatKz(v.total)}*
+${detalhePagamento}
+${Number(v.troco || 0) > 0 ? `💵 Troco Devolvido: ${formatKz(v.troco)}` : ''}
+━━━━━━━━━━━━━━━━━━
+✨ _Obrigado pela preferência!_
+_Processado por KumbuControl Angola_`
+
+  const url = `https://wa.me/${tel}?text=${encodeURIComponent(mensagem)}`
+  window.open(url, '_blank')
 }
 </script>
 
@@ -162,16 +204,23 @@ const imprimir = () => {
       </div>
 
       <!-- Botões de Ação -->
-      <div class="mt-4 flex gap-3 print:hidden">
+      <div class="mt-4 flex gap-2 print:hidden">
         <button 
           @click="imprimir"
-          class="flex-1 py-3 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black rounded-xl text-xs transition-all flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20 active:scale-95"
+          class="flex-1 py-3 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black rounded-xl text-xs transition-all flex items-center justify-center gap-1.5 shadow-lg shadow-emerald-500/20 active:scale-95"
         >
           <span>🖨️</span> Imprimir Talão
         </button>
         <button 
+          @click="enviarPorWhatsApp"
+          class="py-3 px-3.5 bg-emerald-600/20 hover:bg-emerald-600 text-emerald-400 hover:text-slate-950 font-bold border border-emerald-500/30 rounded-xl text-xs transition-all flex items-center gap-1.5 active:scale-95"
+          title="Enviar comprovativo de venda para o WhatsApp do cliente"
+        >
+          <span>📲</span> WhatsApp
+        </button>
+        <button 
           @click="emit('close')"
-          class="px-5 py-3 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold rounded-xl text-xs transition-all"
+          class="px-4 py-3 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold rounded-xl text-xs transition-all"
         >
           Fechar
         </button>

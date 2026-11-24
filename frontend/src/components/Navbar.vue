@@ -1,5 +1,6 @@
 <script setup>
-import { computed } from 'vue'
+import { ref, computed, onMounted } from 'vue'
+import { isSomAtivo, toggleSom } from '../utils/audio'
 
 const props = defineProps({
   currentTab: String,
@@ -16,6 +17,30 @@ const formatKz = (val) => {
 
 const isDono = computed(() => {
   return props.usuarioLogado?.cargo === 'DONO'
+})
+
+// Controlos de Som e Ecrã Inteiro (Modo Quiosque)
+const somLigado = ref(isSomAtivo())
+const isFullscreen = ref(false)
+
+const alternarSom = () => {
+  somLigado.value = toggleSom()
+}
+
+const alternarFullscreen = () => {
+  if (!document.fullscreenElement) {
+    document.documentElement.requestFullscreen().catch(() => {})
+    isFullscreen.value = true
+  } else {
+    document.exitFullscreen().catch(() => {})
+    isFullscreen.value = false
+  }
+}
+
+onMounted(() => {
+  document.addEventListener('fullscreenchange', () => {
+    isFullscreen.value = !!document.fullscreenElement
+  })
 })
 </script>
 
@@ -104,6 +129,23 @@ const isDono = computed(() => {
           title="Encerrar o turno com conferência cega"
         >
           🔒 Fecho Cego
+        </button>
+
+        <!-- Botões de Utilidade: Som & Ecrã Inteiro -->
+        <button
+          @click="alternarSom"
+          class="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 flex items-center justify-center text-xs transition-all active:scale-95"
+          :title="somLigado ? 'Som ligado (bip do leitor e notificações). Clique para silenciar' : 'Som silenciado. Clique para ativar'"
+        >
+          {{ somLigado ? '🔊' : '🔇' }}
+        </button>
+
+        <button
+          @click="alternarFullscreen"
+          class="w-8 h-8 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 flex items-center justify-center text-xs font-bold transition-all active:scale-95"
+          :title="isFullscreen ? 'Sair do Modo Ecrã Inteiro' : 'Modo Quiosque / Ecrã Inteiro'"
+        >
+          {{ isFullscreen ? '🗗' : '⛶' }}
         </button>
 
         <!-- Utilizador e Logout -->
