@@ -156,6 +156,9 @@ const atualizarQtdCarrinho = (produtoId, novaQtd) => {
 }
 
 const limparCarrinho = () => {
+  if (carrinho.value && carrinho.value.length > 0) {
+    carrinho.value.splice(0, carrinho.value.length)
+  }
   carrinho.value = []
 }
 
@@ -187,6 +190,9 @@ const finalizarVenda = async (dadosOuForma) => {
       return
     }
 
+    // 1. Limpar imediatamente o carrinho da venda anterior
+    limparCarrinho()
+
     const vendaCriada = res.data.venda
 
     notificacaoSucesso.value = {
@@ -197,7 +203,11 @@ const finalizarVenda = async (dadosOuForma) => {
       venda: vendaCriada
     }
 
-    limparCarrinho()
+    // 2. Abrir o talão / recibo na hora para impressão ou conferência
+    if (vendaCriada) {
+      abrirTalao(vendaCriada)
+    }
+
     await carregarDados()
 
     setTimeout(() => {

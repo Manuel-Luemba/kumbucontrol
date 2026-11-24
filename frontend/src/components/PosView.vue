@@ -82,6 +82,17 @@ watch(totalVenda, (novoTotal) => {
   }
 })
 
+// Resetar todos os campos de pagamento quando o carrinho for limpo após a venda
+watch(() => props.carrinho.length, (novoTamanho) => {
+  if (novoTamanho === 0) {
+    valorEntregue.value = null
+    mistoDinheiro.value = null
+    mistoTpa.value = null
+    mistoNotaEntregue.value = null
+    formaPagamento.value = 'DINHEIRO'
+  }
+})
+
 const selecionarFormaPagamento = (forma) => {
   formaPagamento.value = forma
   if (forma === 'MISTO') {
@@ -181,6 +192,7 @@ const concluirVendaClicada = () => {
     mistoDinheiro.value = null
     mistoTpa.value = null
     mistoNotaEntregue.value = null
+    formaPagamento.value = 'DINHEIRO'
   } else {
     emit('finalizar-venda', {
       forma_pagamento: formaPagamento.value,
@@ -188,6 +200,7 @@ const concluirVendaClicada = () => {
       troco: trocoCalculado.value
     })
     valorEntregue.value = null
+    formaPagamento.value = 'DINHEIRO'
   }
 }
 
