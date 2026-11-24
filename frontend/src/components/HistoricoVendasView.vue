@@ -45,6 +45,42 @@ const totalFaturadoFiltrado = computed(() => {
     .filter(v => v.status === 'CONCLUIDA')
     .reduce((sum, v) => sum + v.total, 0)
 })
+
+const exportarCSV = () => {
+  if (!vendasFiltradas.value.length) {
+    alert('Não existem vendas para exportar no filtro atual.')
+    return
+  }
+
+  const cabecalhos = ['ID Venda', 'Data e Hora', 'Operador', 'Turno Caixa', 'Forma Pagamento', 'Total Facturado (Kz)', 'Pago Dinheiro (Kz)', 'Pago TPA (Kz)', 'Estado', 'Produtos Vendidos']
+  
+  const linhas = vendasFiltradas.value.map(v => {
+    const artigosStr = (v.itens || []).map(i => `${i.quantidade}x ${i.nome_produto}`).join(' + ')
+    return [
+      `#${v.id}`,
+      `"${v.data_hora}"`,
+      `"${v.operador || ''}"`,
+      `"Turno #${v.sessao_id || ''}"`,
+      `"${v.forma_pagamento}"`,
+      v.total,
+      v.valor_dinheiro || 0,
+      v.valor_tpa || 0,
+      v.status,
+      `"${artigosStr.replace(/"/g, '""')}"`
+    ].join(';')
+  })
+
+  const csvConteudo = '\uFEFF' + [cabecalhos.join(';'), ...linhas].join('\r\n')
+  const blob = new Blob([csvConteudo], { type: 'text/csv;charset=utf-8;' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.setAttribute('href', url)
+  link.setAttribute('download', `kumbucontrol_vendas_${new Date().toISOString().slice(0, 10)}.csv`)
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  URL.revokeObjectURL(url)
+}
 </script>
 
 <template>
@@ -65,6 +101,14 @@ const totalFaturadoFiltrado = computed(() => {
       </div>
 
       <div class="flex items-center gap-2">
+        <button 
+          @click="exportarCSV" 
+          class="px-3.5 py-2 bg-emerald-600/20 hover:bg-emerald-600 text-emerald-400 hover:text-slate-950 text-xs font-bold rounded-xl transition-all border border-emerald-500/30 flex items-center gap-1.5 active:scale-95"
+          title="Descarregar tabela de vendas formatada para Microsoft Excel"
+        >
+          <span>📥</span> Exportar Excel (CSV)
+        </button>
+
         <button 
           @click="emit('atualizar')" 
           :disabled="loading"

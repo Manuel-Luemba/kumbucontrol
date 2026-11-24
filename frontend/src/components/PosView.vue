@@ -342,12 +342,14 @@ const produtosFiltrados = computed(() => {
                     ✏️
                   </button>
                   <span 
-                    class="text-[11px] font-bold px-1.5 py-0.5 rounded"
-                    :class="prod.stock_atual <= prod.stock_minimo 
-                      ? 'bg-rose-500/10 text-rose-400 border border-rose-500/20' 
-                      : 'bg-slate-800 text-slate-300'"
+                    class="text-[10px] sm:text-[11px] font-bold px-1.5 py-0.5 rounded transition-colors"
+                    :class="prod.stock_atual <= 0 
+                      ? 'bg-rose-500/20 text-rose-400 border border-rose-500/40' 
+                      : (prod.stock_atual <= (prod.stock_minimo || 5)
+                        ? 'bg-amber-500/15 text-amber-400 border border-amber-500/30'
+                        : 'bg-slate-800 text-slate-300')"
                   >
-                    {{ prod.stock_atual }} un
+                    {{ prod.stock_atual <= 0 ? 'Esgotado' : (prod.stock_atual <= (prod.stock_minimo || 5) ? `⚠️ ${prod.stock_atual} un` : `${prod.stock_atual} un`) }}
                   </span>
                 </div>
               </div>

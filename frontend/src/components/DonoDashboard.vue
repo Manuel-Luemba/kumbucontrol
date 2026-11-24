@@ -1,5 +1,6 @@
 <script setup>
-import { computed } from 'vue'
+import { ref, computed } from 'vue'
+import axios from 'axios'
 
 const props = defineProps({
   resumoDono: Object,
@@ -11,6 +12,76 @@ const emit = defineEmits(['atualizar', 'abrir-talao', 'abrir-cancelamento', 'abr
 
 const formatKz = (val) => {
   return Number(val || 0).toLocaleString('pt-AO') + ' Kz'
+}
+
+// Redefinir Senha de Operador
+const operadorSelecionadoParaSenha = ref(null)
+const novaSenhaInput = ref('')
+const loadingSenha = ref(false)
+const isModalSenhaOpen = ref(false)
+
+const abrirModalRedefinirSenha = (op) => {
+  operadorSelecionadoParaSenha.value = op
+  novaSenhaInput.value = ''
+  isModalSenhaOpen.value = true
+}
+
+const confirmarRedefinicaoSenha = async () => {
+  if (!novaSenhaInput.value || novaSenhaInput.value.trim().length < 4) {
+    alert('A palavra-passe deve ter pelo menos 4 caracteres.')
+    return
+  }
+  try {
+    loadingSenha.value = true
+    const res = await axios.post(`/api/equipa/${operadorSelecionadoParaSenha.value.id}/redefinir-senha`, {
+      nova_senha: novaSenhaInput.value.trim()
+    })
+    if (res.data.erro) {
+      alert(res.data.erro)
+      return
+    }
+    alert(res.data.mensagem)
+    isModalSenhaOpen.value = false
+  } catch (err) {
+    alert(err.response?.data?.erro || 'Erro ao redefinir palavra-passe.')
+  } finally {
+    loadingSenha.value = false
+  }
+}
+
+// Exportar Resumo do Dia
+const exportarResumoDia = () => {
+  if (!props.resumoDono?.vendas_recentes?.length) {
+    alert('Ainda não existem vendas registadas hoje para exportar.')
+    return
+  }
+
+  const cabecalhos = ['ID Venda', 'Data e Hora', 'Operador', 'Forma Pagamento', 'Total (Kz)', 'Dinheiro (Kz)', 'TPA (Kz)', 'Estado', 'Artigos']
+  const linhas = props.resumoDono.vendas_recentes.map(v => {
+    const artigosStr = (v.itens || []).map(i => `${i.quantidade}x ${i.nome_produto}`).join(' + ')
+    return [
+      `#${v.id}`,
+      `"${v.data_hora}"`,
+      `"${v.operador || ''}"`,
+      `"${v.forma_pagamento}"`,
+      v.total,
+      v.valor_dinheiro || 0,
+      v.valor_tpa || 0,
+      v.status,
+      `"${artigosStr.replace(/"/g, '""')}"`
+    ].join(';')
+  })
+
+  const csvConteudo = '\uFEFF' + [cabecalhos.join(';'), ...linhas].join('\r\n')
+  const blob = new Blob([csvConteudo], { type: 'text/csv;charset=utf-8;' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.setAttribute('href', url)
+  link.setAttribute('download', `kumbucontrol_vendas_hoje_${new Date().toISOString().slice(0, 10)}.csv`)
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  URL.revokeObjectURL(url)
 }
 </script>
 
@@ -36,6 +107,14 @@ const formatKz = (val) => {
       </div>
 
       <div class="flex items-center gap-2">
+        <button 
+          @click="exportarResumoDia" 
+          class="px-3.5 py-2 bg-emerald-600/20 hover:bg-emerald-600 text-emerald-400 hover:text-slate-950 text-xs font-bold rounded-xl transition-all border border-emerald-500/30 flex items-center gap-1.5 active:scale-95"
+          title="Descarregar relatório de vendas de hoje em formato Excel"
+        >
+          <span>📥</span> Exportar Resumo (CSV)
+        </button>
+
         <button 
           @click="emit('abrir-modal-operador')" 
           class="px-3.5 py-2 bg-blue-600 hover:bg-blue-500 text-xs font-bold text-white rounded-xl transition-all shadow-lg shadow-blue-600/20 flex items-center gap-1.5 active:scale-95"
@@ -271,12 +350,21 @@ const formatKz = (val) => {
               <div class="text-[10px] text-slate-500 font-mono">@{{ op.username }}</div>
             </div>
           </div>
-          <span 
-            class="text-[10px] uppercase font-bold px-2 py-0.5 rounded-full"
-            :class="op.cargo === 'DONO' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'bg-blue-500/10 text-blue-400 border border-blue-500/20'"
-          >
-            {{ op.cargo }}
-          </span>
+          <div class="flex items-center gap-2">
+            <span 
+              class="text-[10px] uppercase font-bold px-2 py-0.5 rounded-full"
+              :class="op.cargo === 'DONO' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'bg-blue-500/10 text-blue-400 border border-blue-500/20'"
+            >
+              {{ op.cargo }}
+            </span>
+            <button
+              @click="abrirModalRedefinirSenha(op)"
+              class="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded-lg text-[10px] font-bold border border-slate-700 transition-all active:scale-95 flex items-center gap-1"
+              title="Redefinir palavra-passe deste utilizador"
+            >
+              🔑 Senha
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -461,6 +549,60 @@ const formatKz = (val) => {
         </p>
       </div>
 
+    </div>
+
+    <!-- Modal de Redefinição de Senha do Operador -->
+    <div 
+      v-if="isModalSenhaOpen" 
+      class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+    >
+      <div class="bg-slate-900 border border-slate-800 w-full max-w-md rounded-2xl p-6 shadow-2xl space-y-4">
+        <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+          <div>
+            <h3 class="font-black text-sm text-white flex items-center gap-2">
+              <span>🔑</span> Redefinir Palavra-Passe
+            </h3>
+            <p class="text-xs text-slate-400">
+              Utilizador: <strong class="text-emerald-400">@{{ operadorSelecionadoParaSenha?.username }}</strong> ({{ operadorSelecionadoParaSenha?.first_name }})
+            </p>
+          </div>
+          <button 
+            @click="isModalSenhaOpen = false" 
+            class="text-slate-500 hover:text-white text-lg font-bold"
+          >
+            ✕
+          </button>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-300 mb-1.5">
+            Nova Palavra-Passe (mínimo 4 caracteres)
+          </label>
+          <input 
+            v-model="novaSenhaInput"
+            type="password"
+            placeholder="Digite a nova senha..."
+            class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500"
+            @keyup.enter="confirmarRedefinicaoSenha"
+          />
+        </div>
+
+        <div class="flex items-center justify-end gap-2 pt-2">
+          <button 
+            @click="isModalSenhaOpen = false"
+            class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-300 rounded-xl transition-all"
+          >
+            Cancelar
+          </button>
+          <button 
+            @click="confirmarRedefinicaoSenha"
+            :disabled="loadingSenha"
+            class="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-xs font-bold text-slate-950 rounded-xl transition-all shadow-lg shadow-emerald-600/20 disabled:opacity-50"
+          >
+            {{ loadingSenha ? 'A Gravar...' : 'Salvar Nova Senha' }}
+          </button>
+        </div>
+      </div>
     </div>
 
   </div>

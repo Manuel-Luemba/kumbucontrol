@@ -62,6 +62,9 @@ class OperadorOutSchema(Schema):
     cargo: str
     telefone: Optional[str] = None
 
+class RedefinirSenhaSchema(Schema):
+    nova_senha: str
+
 # -------------------------------------------------------------
 # SCHEMAS DO NEGÓCIO
 # -------------------------------------------------------------
@@ -371,6 +374,33 @@ def cadastrar_operador(request, data: CriarOperadorSchema):
     return {
         "sucesso": True,
         "mensagem": f"Operador '{novo_user.username}' cadastrado com sucesso! ({total_atuais + 1}/{empresa.max_usuarios} caixas em uso)"
+    }
+
+@api.post("/equipa/{user_id}/redefinir-senha", auth=auth_bearer, tags=["Equipa"])
+def redefinir_senha_operador(request, user_id: int, data: RedefinirSenhaSchema):
+    empresa, user = get_empresa_and_user_from_request(request)
+    
+    # Apenas o DONO ou SuperAdmin pode alterar a senha
+    perfil_logado = getattr(request, 'auth_perfil', None)
+    if perfil_logado and perfil_logado.cargo != 'DONO' and not user.is_superuser:
+        return api.create_response(request, {"erro": "Apenas o Dono da loja pode redefinir palavras-passe de operadores."}, status=403)
+        
+    if not data.nova_senha or len(data.nova_senha.strip()) < 4:
+        return api.create_response(request, {"erro": "A nova palavra-passe deve ter pelo menos 4 caracteres."}, status=400)
+        
+    alvo_user = get_object_or_404(User, id=user_id)
+    # Validar se o alvo pertence à mesma empresa (a menos que seja superuser)
+    if not user.is_superuser:
+        alvo_perfil = getattr(alvo_user, 'perfil', None)
+        if not alvo_perfil or alvo_perfil.empresa_id != empresa.id:
+            return api.create_response(request, {"erro": "Utilizador não pertence a esta empresa."}, status=404)
+            
+    alvo_user.set_password(data.nova_senha.strip())
+    alvo_user.save()
+    
+    return {
+        "sucesso": True,
+        "mensagem": f"Palavra-passe de '{alvo_user.username}' redefinida com sucesso!"
     }
 
 # -------------------------------------------------------------
