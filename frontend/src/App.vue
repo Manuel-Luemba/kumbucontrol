@@ -471,6 +471,21 @@ const toggleStatusEmpresa = async (empresaId) => {
     loadingAcao.value = false
   }
 }
+
+const estenderTesteEmpresa = async (empresaId, dias) => {
+  try {
+    loadingAcao.value = true
+    const res = await axios.put(`/api/saas/empresas/${empresaId}`, {
+      adicionar_dias_teste: dias
+    })
+    alert(res.data.mensagem || `Período de teste prolongado em +${dias} dias com sucesso!`)
+    await carregarEmpresasSaas()
+  } catch (err) {
+    alert(err.response?.data?.erro || 'Erro ao estender prazo de teste.')
+  } finally {
+    loadingAcao.value = false
+  }
+}
 </script>
 
 <template>
@@ -576,6 +591,7 @@ const toggleStatusEmpresa = async (empresaId) => {
         @atualizar="carregarEmpresasSaas"
         @abrir-modal-nova-empresa="isNovaEmpresaOpen = true"
         @toggle-status-empresa="toggleStatusEmpresa"
+        @estender-teste="estenderTesteEmpresa"
       />
 
     </main>

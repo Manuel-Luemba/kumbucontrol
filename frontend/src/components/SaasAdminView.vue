@@ -12,7 +12,8 @@ const props = defineProps({
 const emit = defineEmits([
   'atualizar',
   'abrir-modal-nova-empresa',
-  'toggle-status-empresa'
+  'toggle-status-empresa',
+  'estender-teste'
 ])
 
 const busca = ref('')
@@ -20,6 +21,20 @@ const filtroStatus = ref('TODAS') // 'TODAS', 'ATIVAS', 'BLOQUEADAS'
 
 const formatKz = (val) => {
   return Number(val || 0).toLocaleString('pt-AO') + ' Kz'
+}
+
+const estenderTeste = (emp) => {
+  const input = prompt(
+    `⏳ PROLONGAR TESTE - ${emp.nome}\n\nQuantos dias adicionais de teste pretende conceder a esta loja?\n(Ex: digite 30 para 1 mês extra, 45, 60, etc.)`,
+    '30'
+  )
+  if (!input) return
+  const dias = parseInt(input.trim())
+  if (isNaN(dias) || dias <= 0) {
+    alert('Por favor, informe um número válido de dias (maior que 0).')
+    return
+  }
+  emit('estender-teste', emp.id, dias)
 }
 
 const empresasFiltradas = computed(() => {
@@ -176,6 +191,14 @@ const whatsappUrl = (tel) => {
             <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-purple-500/10 text-purple-300 border border-purple-500/20">
               🏷️ {{ emp.plano_display }}
             </span>
+            <!-- Detalhe do Prazo de Teste se for Plano TESTE -->
+            <span 
+              v-if="emp.plano === 'TESTE' && emp.data_expiracao_teste"
+              class="text-[10px] font-bold px-2 py-0.5 rounded flex items-center gap-1"
+              :class="emp.teste_expirado ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30' : 'bg-amber-500/10 text-amber-300 border border-amber-500/20'"
+            >
+              <span>⏳</span> {{ emp.teste_expirado ? 'Teste Expirado' : (emp.dias_restantes_teste + ' dias restantes') }} (Válido até {{ emp.data_expiracao_teste }})
+            </span>
             <span class="text-xs text-slate-400">
               Criada em: {{ emp.created_at }}
             </span>
@@ -212,7 +235,16 @@ const whatsappUrl = (tel) => {
         </div>
 
         <!-- Ações do SuperAdmin -->
-        <div class="flex items-center gap-2.5 pt-3 lg:pt-0 border-t lg:border-t-0 border-slate-800">
+        <div class="flex items-center gap-2 pt-3 lg:pt-0 border-t lg:border-t-0 border-slate-800 flex-wrap">
+          <!-- Botão Estender Período de Teste -->
+          <button 
+            @click="estenderTeste(emp)"
+            class="px-3 py-2 text-xs font-bold rounded-xl transition-all border bg-purple-500/10 hover:bg-purple-500 text-purple-300 hover:text-slate-950 border-purple-500/30 flex items-center gap-1.5 active:scale-95"
+            title="Prolongar dias de teste grátis desta loja"
+          >
+            <span>⏳ +Dias de Teste</span>
+          </button>
+
           <!-- Botão Toggle Ativo / Suspender -->
           <button 
             @click="emit('toggle-status-empresa', emp.id)"

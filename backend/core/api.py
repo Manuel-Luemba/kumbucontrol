@@ -284,7 +284,10 @@ def login(request, data: LoginSchema):
             "empresa_id": empresa.id if empresa else None,
             "empresa_nome": empresa.nome if empresa else "Administração Global",
             "telefone_dono": empresa.telefone_dono if empresa else None,
-            "plano": empresa.get_plano_display() if empresa else "SuperAdmin",
+            "plano": (
+                f"TESTE ({empresa.dias_restantes_teste} dias restantes)" if empresa.plano == 'TESTE' and empresa.data_expiracao_teste
+                else (f"TESTE ({empresa.dias_teste} dias)" if empresa.plano == 'TESTE' else empresa.get_plano_display())
+            ) if empresa else "SuperAdmin",
             "max_usuarios": empresa.max_usuarios if empresa else 999,
             "total_usuarios": empresa.usuarios.count() if empresa else 1
         }
@@ -306,7 +309,10 @@ def obter_meu_perfil(request):
         "empresa_id": empresa.id if empresa else None,
         "empresa_nome": empresa.nome if empresa else "Administração Global",
         "telefone_dono": empresa.telefone_dono if empresa else None,
-        "plano": empresa.get_plano_display() if empresa else "SuperAdmin",
+        "plano": (
+            f"TESTE ({empresa.dias_restantes_teste} dias restantes)" if empresa.plano == 'TESTE' and empresa.data_expiracao_teste
+            else (f"TESTE ({empresa.dias_teste} dias)" if empresa.plano == 'TESTE' else empresa.get_plano_display())
+        ) if empresa else "SuperAdmin",
         "max_usuarios": empresa.max_usuarios if empresa else 999,
         "total_usuarios": empresa.usuarios.count() if empresa else 1
     }
@@ -1023,6 +1029,7 @@ class CriarEmpresaSaaSSchema(Schema):
     telefone_dono: Optional[str] = ""
     endereco: Optional[str] = ""
     plano: str = "TESTE"  # TESTE, BASICO, PRO, ILIMITADO
+    dias_teste: Optional[int] = 14
     max_usuarios: int = 2
     username_dono: str
     nome_dono: Optional[str] = ""
@@ -1033,6 +1040,8 @@ class EditarEmpresaSaaSSchema(Schema):
     telefone_dono: Optional[str] = None
     endereco: Optional[str] = None
     plano: Optional[str] = None
+    dias_teste: Optional[int] = None
+    adicionar_dias_teste: Optional[int] = None
     max_usuarios: Optional[int] = None
     ativo: Optional[bool] = None
 
@@ -1057,6 +1066,10 @@ def listar_empresas_saas(request):
             "endereco": emp.endereco or "",
             "plano": emp.plano,
             "plano_display": emp.get_plano_display(),
+            "dias_teste": emp.dias_teste,
+            "data_expiracao_teste": emp.data_expiracao_teste.strftime("%d/%m/%Y") if emp.data_expiracao_teste else None,
+            "dias_restantes_teste": emp.dias_restantes_teste,
+            "teste_expirado": emp.teste_expirado,
             "max_usuarios": emp.max_usuarios,
             "total_usuarios": emp.usuarios.count(),
             "ativo": emp.ativo,
@@ -1090,6 +1103,10 @@ def criar_empresa_saas(request, data: CriarEmpresaSaaSSchema):
         if User.objects.filter(username=username_dono).exists():
             return api.create_response(request, {"erro": f"O utilizador '{username_dono}' já se encontra registado. Escolha outro username."}, status=400)
             
+        dias_teste_val = max(1, int(data.dias_teste or 14))
+        hoje = timezone.now().date()
+        data_exp = hoje + timedelta(days=dias_teste_val) if (data.plano == 'TESTE') else None
+
         with transaction.atomic():
             # 1. Criar Empresa
             empresa = Empresa.objects.create(
@@ -1097,6 +1114,8 @@ def criar_empresa_saas(request, data: CriarEmpresaSaaSSchema):
                 telefone_dono=(data.telefone_dono or "").strip(),
                 endereco=(data.endereco or "").strip(),
                 plano=data.plano or "TESTE",
+                dias_teste=dias_teste_val,
+                data_expiracao_teste=data_exp,
                 max_usuarios=max(1, int(data.max_usuarios or 2)),
                 ativo=True
             )
@@ -1123,7 +1142,7 @@ def criar_empresa_saas(request, data: CriarEmpresaSaaSSchema):
             
         return {
             "sucesso": True,
-            "mensagem": f"Empresa '{empresa.nome}' registada com sucesso! O dono '{user_dono.username}' já pode aceder ao sistema.",
+            "mensagem": f"Empresa '{empresa.nome}' registada com sucesso! O dono '{user_dono.username}' já pode aceder ao sistema com {dias_teste_val} dias de teste.",
             "empresa_id": empresa.id
         }
     except Exception as e:
@@ -1168,6 +1187,20 @@ def editar_empresa_saas(request, empresa_id: int, data: EditarEmpresaSaaSSchema)
     if data.ativo is not None:
         empresa.ativo = data.ativo
         
+    # Extensão do período de teste
+    if data.adicionar_dias_teste and data.adicionar_dias_teste > 0:
+        hoje = timezone.now().date()
+        base = empresa.data_expiracao_teste or hoje
+        if base < hoje:
+            base = hoje
+        empresa.data_expiracao_teste = base + timedelta(days=data.adicionar_dias_teste)
+        empresa.dias_teste = (empresa.dias_teste or 0) + data.adicionar_dias_teste
+        empresa.plano = 'TESTE'
+        empresa.ativo = True
+    elif data.dias_teste and data.dias_teste > 0:
+        empresa.dias_teste = data.dias_teste
+        empresa.data_expiracao_teste = timezone.now().date() + timedelta(days=data.dias_teste)
+
     empresa.save()
     return {
         "sucesso": True,

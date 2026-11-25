@@ -3,7 +3,7 @@ from django.contrib.auth.models import User
 
 class Empresa(models.Model):
     PLANO_CHOICES = [
-        ('TESTE', 'Teste Gratuito (14 dias)'),
+        ('TESTE', 'Teste Gratuito'),
         ('BASICO', 'Plano Básico (1 Caixa)'),
         ('PRO', 'Plano Pro (até 3 Caixas)'),
         ('ILIMITADO', 'Plano Ilimitado'),
@@ -15,6 +15,8 @@ class Empresa(models.Model):
     notificacoes_whatsapp_ativas = models.BooleanField(default=True, verbose_name="Notificações WhatsApp Ativas")
     
     plano = models.CharField(max_length=20, choices=PLANO_CHOICES, default='TESTE', verbose_name="Plano da Loja")
+    dias_teste = models.PositiveIntegerField(default=14, verbose_name="Duração do Período de Teste (em dias)")
+    data_expiracao_teste = models.DateField(null=True, blank=True, verbose_name="Data de Expiração do Teste")
     max_usuarios = models.PositiveIntegerField(default=2, verbose_name="Limite de Utilizadores / Caixas")
     ativo = models.BooleanField(default=True, verbose_name="Conta Ativa (Acesso Liberado)")
     
@@ -24,6 +26,22 @@ class Empresa(models.Model):
     class Meta:
         verbose_name = "Empresa / Loja"
         verbose_name_plural = "Empresas / Lojas"
+
+    @property
+    def dias_restantes_teste(self):
+        if self.plano != 'TESTE' or not self.data_expiracao_teste:
+            return None
+        from django.utils import timezone
+        hoje = timezone.now().date()
+        diff = (self.data_expiracao_teste - hoje).days
+        return max(0, diff)
+
+    @property
+    def teste_expirado(self):
+        if self.plano != 'TESTE' or not self.data_expiracao_teste:
+            return False
+        from django.utils import timezone
+        return timezone.now().date() > self.data_expiracao_teste
 
     def __str__(self):
         status = "Ativa" if self.ativo else "Bloqueada"

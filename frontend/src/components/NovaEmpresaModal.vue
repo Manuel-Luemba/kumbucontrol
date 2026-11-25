@@ -13,6 +13,7 @@ const nomeDono = ref('')
 const telefoneDono = ref('+244 ')
 const endereco = ref('')
 const plano = ref('TESTE')
+const diasTeste = ref(14)
 const maxUsuarios = ref(2)
 const usernameDono = ref('')
 const passwordDono = ref('')
@@ -25,6 +26,7 @@ watch(() => props.isOpen, (aberto) => {
     telefoneDono.value = '+244 '
     endereco.value = ''
     plano.value = 'TESTE'
+    diasTeste.value = 14
     maxUsuarios.value = 2
     usernameDono.value = ''
     passwordDono.value = ''
@@ -61,6 +63,7 @@ const submeter = () => {
     telefone_dono: telefoneDono.value.trim(),
     endereco: endereco.value.trim(),
     plano: plano.value,
+    dias_teste: plano.value === 'TESTE' ? Number(diasTeste.value || 14) : null,
     max_usuarios: Number(maxUsuarios.value || 2),
     username_dono: usernameDono.value.trim().toLowerCase(),
     password_dono: passwordDono.value.trim()
@@ -138,7 +141,7 @@ const submeter = () => {
               v-model="plano"
               class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-xs text-white focus:outline-none focus:border-purple-500 font-bold"
             >
-              <option value="TESTE">Teste Gratuito (14 dias)</option>
+              <option value="TESTE">Teste Gratuito (Prazo Negociável)</option>
               <option value="BASICO">Plano Básico (1 Caixa)</option>
               <option value="PRO">Plano Pro (até 3 Caixas)</option>
               <option value="ILIMITADO">Plano Ilimitado</option>
@@ -153,6 +156,48 @@ const submeter = () => {
               max="100"
               class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-purple-400 font-bold focus:outline-none focus:border-purple-500"
             />
+          </div>
+        </div>
+
+        <!-- Duração Personalizada do Teste (Ex: para a Jacira ou outros clientes) -->
+        <div v-if="plano === 'TESTE'" class="bg-purple-950/20 border border-purple-500/30 rounded-2xl p-3.5 space-y-2.5 animate-in fade-in">
+          <div class="flex items-center justify-between">
+            <label class="text-xs font-bold text-purple-300 flex items-center gap-1.5">
+              <span>⏳</span> Prazo do Período de Teste:
+            </label>
+            <span class="text-xs font-black text-purple-400 bg-purple-500/10 px-2.5 py-0.5 rounded-full border border-purple-500/20">
+              {{ diasTeste }} dias de acesso grátis
+            </span>
+          </div>
+
+          <!-- Botões de Atalho Rápido -->
+          <div class="flex flex-wrap gap-1.5">
+            <button
+              v-for="d in [14, 30, 45, 60, 90, 180]"
+              :key="d"
+              type="button"
+              @click="diasTeste = d"
+              class="px-2.5 py-1 rounded-lg text-[10px] font-bold border transition-all active:scale-95"
+              :class="diasTeste === d 
+                ? 'bg-purple-600 text-white border-purple-400 shadow-sm' 
+                : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-white hover:border-slate-700'"
+            >
+              {{ d === 30 ? '30 dias (1 mês)' : (d === 60 ? '60 dias (2 meses)' : (d === 90 ? '90 dias (3 meses)' : (d === 180 ? '6 meses' : d + ' dias'))) }}
+            </button>
+          </div>
+
+          <!-- Input Manual para qualquer número de dias acordado -->
+          <div class="pt-1 flex items-center gap-2 text-xs">
+            <span class="text-slate-400">Ou digite o prazo exato:</span>
+            <input 
+              type="number" 
+              v-model="diasTeste"
+              min="1"
+              max="730"
+              placeholder="Ex: 45"
+              class="w-24 bg-slate-950 border border-purple-500/40 rounded-lg px-2.5 py-1 text-xs text-right text-purple-300 font-bold focus:outline-none focus:border-purple-400"
+            />
+            <span class="text-slate-400">dias</span>
           </div>
         </div>
 
