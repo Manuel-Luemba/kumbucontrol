@@ -1013,14 +1013,19 @@ def obter_resumo_dono(request):
 # ROTAS: ADMINISTRAÇÃO SAAS MASTER (Apenas SuperAdmin / Manuel)
 # -------------------------------------------------------------
 
+def is_usuario_superadmin(user) -> bool:
+    if not user:
+        return False
+    return bool(user.is_superuser or user.is_staff or getattr(user, 'username', '').lower() == 'manuel')
+
 class CriarEmpresaSaaSSchema(Schema):
     nome_empresa: str
-    telefone_dono: str
+    telefone_dono: Optional[str] = ""
     endereco: Optional[str] = ""
     plano: str = "TESTE"  # TESTE, BASICO, PRO, ILIMITADO
     max_usuarios: int = 2
     username_dono: str
-    nome_dono: str
+    nome_dono: Optional[str] = ""
     password_dono: str
 
 class EditarEmpresaSaaSSchema(Schema):
@@ -1033,7 +1038,8 @@ class EditarEmpresaSaaSSchema(Schema):
 
 @api.get("/saas/empresas", auth=auth_bearer, tags=["SaaS Admin"])
 def listar_empresas_saas(request):
-    if not request.auth_user.is_superuser:
+    user = getattr(request, 'auth_user', None) or getattr(request, 'auth', None)
+    if not is_usuario_superadmin(user):
         return api.create_response(request, {"erro": "Acesso negado: apenas o Administrador Global (SuperAdmin) tem acesso a esta área."}, status=403)
     
     empresas = Empresa.objects.prefetch_related('usuarios__user', 'vendas').all().order_by('-id')
@@ -1065,62 +1071,69 @@ def listar_empresas_saas(request):
 
 @api.post("/saas/empresas", auth=auth_bearer, tags=["SaaS Admin"])
 def criar_empresa_saas(request, data: CriarEmpresaSaaSSchema):
-    if not request.auth_user.is_superuser:
+    user = getattr(request, 'auth_user', None) or getattr(request, 'auth', None)
+    if not is_usuario_superadmin(user):
         return api.create_response(request, {"erro": "Acesso negado: apenas o SuperAdmin pode cadastrar novas empresas."}, status=403)
     
-    nome_emp = data.nome_empresa.strip()
-    username_dono = data.username_dono.strip().lower()
-    
-    if not nome_emp:
-        return {"erro": "O nome da empresa/loja é obrigatório."}
-    if not username_dono:
-        return {"erro": "O nome de utilizador do Dono é obrigatório."}
-    if len(data.password_dono.strip()) < 4:
-        return {"erro": "A palavra-passe deve ter pelo menos 4 caracteres."}
+    try:
+        nome_emp = (data.nome_empresa or "").strip()
+        username_dono = (data.username_dono or "").strip().lower()
+        password_dono = (data.password_dono or "").strip()
         
-    if User.objects.filter(username=username_dono).exists():
-        return {"erro": f"O utilizador '{username_dono}' já se encontra registado. Escolha outro username."}
-        
-    with transaction.atomic():
-        # 1. Criar Empresa
-        empresa = Empresa.objects.create(
-            nome=nome_emp,
-            telefone_dono=data.telefone_dono.strip(),
-            endereco=data.endereco.strip() if data.endereco else "",
-            plano=data.plano,
-            max_usuarios=max(1, data.max_usuarios),
-            ativo=True
-        )
-        
-        # 2. Criar Utilizador Dono
-        user_dono = User.objects.create_user(
-            username=username_dono,
-            first_name=data.nome_dono.strip() or username_dono,
-            password=data.password_dono.strip()
-        )
-        
-        # 3. Criar Perfil de Dono
-        PerfilUsuario.objects.create(
-            user=user_dono,
-            empresa=empresa,
-            cargo='DONO',
-            telefone=data.telefone_dono.strip()
-        )
-        
-        # 4. Criar Categorias Iniciais Padrão
-        Categoria.objects.create(empresa=empresa, nome="Bebidas")
-        Categoria.objects.create(empresa=empresa, nome="Alimentação Básica")
-        Categoria.objects.create(empresa=empresa, nome="Higiene e Limpeza")
-        
-    return {
-        "sucesso": True,
-        "mensagem": f"Empresa '{empresa.nome}' registada com sucesso! O dono '{user_dono.username}' já pode aceder ao sistema.",
-        "empresa_id": empresa.id
-    }
+        if not nome_emp:
+            return api.create_response(request, {"erro": "O nome da empresa/loja é obrigatório."}, status=400)
+        if not username_dono:
+            return api.create_response(request, {"erro": "O nome de utilizador do Dono é obrigatório."}, status=400)
+        if len(password_dono) < 4:
+            return api.create_response(request, {"erro": "A palavra-passe deve ter pelo menos 4 caracteres."}, status=400)
+            
+        if User.objects.filter(username=username_dono).exists():
+            return api.create_response(request, {"erro": f"O utilizador '{username_dono}' já se encontra registado. Escolha outro username."}, status=400)
+            
+        with transaction.atomic():
+            # 1. Criar Empresa
+            empresa = Empresa.objects.create(
+                nome=nome_emp,
+                telefone_dono=(data.telefone_dono or "").strip(),
+                endereco=(data.endereco or "").strip(),
+                plano=data.plano or "TESTE",
+                max_usuarios=max(1, int(data.max_usuarios or 2)),
+                ativo=True
+            )
+            
+            # 2. Criar Utilizador Dono
+            user_dono = User.objects.create_user(
+                username=username_dono,
+                first_name=(data.nome_dono or username_dono).strip(),
+                password=password_dono
+            )
+            
+            # 3. Criar Perfil de Dono
+            PerfilUsuario.objects.create(
+                user=user_dono,
+                empresa=empresa,
+                cargo='DONO',
+                telefone=(data.telefone_dono or "").strip()
+            )
+            
+            # 4. Criar Categorias Iniciais Padrão
+            Categoria.objects.get_or_create(empresa=empresa, nome="Bebidas")
+            Categoria.objects.get_or_create(empresa=empresa, nome="Alimentação Básica")
+            Categoria.objects.get_or_create(empresa=empresa, nome="Higiene e Limpeza")
+            
+        return {
+            "sucesso": True,
+            "mensagem": f"Empresa '{empresa.nome}' registada com sucesso! O dono '{user_dono.username}' já pode aceder ao sistema.",
+            "empresa_id": empresa.id
+        }
+    except Exception as e:
+        logger.error(f"Erro ao criar empresa SaaS: {e}", exc_info=True)
+        return api.create_response(request, {"erro": f"Erro interno ao criar empresa: {str(e)}"}, status=500)
 
 @api.post("/saas/empresas/{empresa_id}/toggle-status", auth=auth_bearer, tags=["SaaS Admin"])
 def toggle_status_empresa(request, empresa_id: int):
-    if not request.auth_user.is_superuser:
+    user = getattr(request, 'auth_user', None) or getattr(request, 'auth', None)
+    if not is_usuario_superadmin(user):
         return api.create_response(request, {"erro": "Acesso negado: apenas o SuperAdmin pode alterar status de empresas."}, status=403)
         
     empresa = get_object_or_404(Empresa, id=empresa_id)
@@ -1136,7 +1149,8 @@ def toggle_status_empresa(request, empresa_id: int):
 
 @api.put("/saas/empresas/{empresa_id}", auth=auth_bearer, tags=["SaaS Admin"])
 def editar_empresa_saas(request, empresa_id: int, data: EditarEmpresaSaaSSchema):
-    if not request.auth_user.is_superuser:
+    user = getattr(request, 'auth_user', None) or getattr(request, 'auth', None)
+    if not is_usuario_superadmin(user):
         return api.create_response(request, {"erro": "Acesso negado: apenas o SuperAdmin pode editar empresas."}, status=403)
         
     empresa = get_object_or_404(Empresa, id=empresa_id)

@@ -438,7 +438,17 @@ const cadastrarNovaEmpresa = async (dadosEmpresa) => {
     alert(res.data.mensagem)
     await carregarEmpresasSaas()
   } catch (err) {
-    const msg = err.response?.data?.erro || 'Erro ao cadastrar empresa.'
+    let msg = err.response?.data?.erro
+    if (!msg && err.response?.data?.detail) {
+      if (Array.isArray(err.response.data.detail)) {
+        msg = err.response.data.detail.map(d => `${d.loc?.join('.') || 'Campo'}: ${d.msg}`).join('\n')
+      } else {
+        msg = err.response.data.detail
+      }
+    }
+    if (!msg) {
+      msg = err.response?.data?.message || err.message || 'Erro ao cadastrar empresa.'
+    }
     alert(msg)
   } finally {
     loadingAcao.value = false
