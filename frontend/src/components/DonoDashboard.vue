@@ -160,9 +160,9 @@ const exportarResumoDia = () => {
         </div>
       </div>
 
-      <!-- Sangrias / Despesas de Balcão -->
+      <!-- Saídas de Caixa / Despesas de Balcão -->
       <div class="bg-slate-900 border border-slate-800 rounded-2xl p-4 relative overflow-hidden">
-        <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Saídas / Sangrias</span>
+        <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Saídas de Caixa</span>
         <div class="text-xl sm:text-2xl font-black text-amber-400 mt-1.5">
           {{ formatKz(resumoDono?.total_sangrias_hoje) }}
         </div>
@@ -530,7 +530,7 @@ const exportarResumoDia = () => {
           <p class="text-emerald-300">💰 Vendas Dinheiro: {{ formatKz(resumoDono?.formas_pagamento_hoje?.DINHEIRO || 0) }}</p>
           <p class="text-emerald-300">💳 Vendas TPA: {{ formatKz(resumoDono?.formas_pagamento_hoje?.TPA || 0) }}</p>
           <p v-if="resumoDono?.total_sangrias_hoje" class="text-amber-300 font-bold">
-            💸 Sangrias/Despesas: -{{ formatKz(resumoDono.total_sangrias_hoje) }}
+            💸 Saídas de Caixa: -{{ formatKz(resumoDono.total_sangrias_hoje) }}
           </p>
           <p class="text-emerald-300">📥 Total Entregue: {{ formatKz(resumoDono?.total_faturado_hoje) }}</p>
           <div class="my-1 border-t border-dashed border-emerald-800/40"></div>

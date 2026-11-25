@@ -346,9 +346,9 @@ const produtosFiltrados = computed(() => {
             <button
               @click="emit('abrir-modal-sangria')"
               class="px-3 py-2 bg-amber-500/10 hover:bg-amber-500 text-amber-400 hover:text-slate-950 text-xs font-bold rounded-xl border border-amber-500/20 flex items-center gap-1 transition-all shadow-sm active:scale-95"
-              title="Registar saída / despesa da gaveta"
+              title="Registar saída ou despesa de dinheiro da gaveta"
             >
-              💸 Sangria
+              💸 Saída de Caixa
             </button>
             <button
               @click="emit('abrir-historico')"

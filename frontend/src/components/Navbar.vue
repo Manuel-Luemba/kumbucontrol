@@ -119,7 +119,7 @@ onMounted(() => {
           class="px-3 py-1.5 rounded-xl bg-amber-500/10 hover:bg-amber-500 text-amber-400 hover:text-slate-950 border border-amber-500/30 font-bold text-xs transition-all flex items-center gap-1 shadow-sm active:scale-95"
           title="Registar saída ou despesa de dinheiro do caixa"
         >
-          💸 Sangria
+          💸 Saída de Caixa
         </button>
 
         <button

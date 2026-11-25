@@ -15,7 +15,7 @@ const erro = ref('')
 const motivosRapidos = [
   'Compra de Gelo',
   'Descarga de Camião / Carregadores',
-  'Sangria para o Dono',
+  'Entrega de Dinheiro ao Dono',
   'Despesa Urgente de Balcão',
   'Alimentação / Água da Equipa'
 ]
@@ -60,8 +60,8 @@ const submeterSangria = () => {
             💸
           </div>
           <div>
-            <h3 class="text-sm font-black text-white">Registar Sangria / Saída de Caixa</h3>
-            <p class="text-[11px] text-slate-400">Despesas de balcão e saídas autorizadas</p>
+            <h3 class="text-sm font-black text-white">Registar Saída de Caixa (Despesa / Retirada)</h3>
+            <p class="text-[11px] text-slate-400">Despesas de balcão e saídas autorizadas de dinheiro</p>
           </div>
         </div>
         <button 
