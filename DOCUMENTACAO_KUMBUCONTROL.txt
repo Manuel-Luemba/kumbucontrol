@@ -1,0 +1,140 @@
+================================================================================
+                    KUMBUCONTROL - ANGOLA
+  SISTEMA DE PONTO DE VENDA (POS), CONTROLO DE CAIXA ANTI-ROUBO E SAAS MULTI-TENANT
+================================================================================
+Data de Atualizacao: 25 de Novembro de 2026
+Autor / Proprietario: Manuel Luemba
+Pais / Mercado-Alvo: Angola (Luanda e Provincias)
+Moeda Oficial: Kwanzas (Kz)
+================================================================================
+
+
+1. LINKS OFICIAIS DO SISTEMA EM PRODUCAO
+--------------------------------------------------------------------------------
+- Aplicacao Web (Frontend):  https://kumbucontrol.vercel.app
+- Servidor API (Backend):     https://kumbucontrol-api.onrender.com
+- Documentacao Swagger API:   https://kumbucontrol-api.onrender.com/api/docs
+- Painel Django Admin:        https://kumbucontrol-api.onrender.com/admin
+- Repositorio GitHub:         https://github.com/Manuel-Luemba/kumbucontrol.git
+
+
+2. CREDENCIAIS DE ACESSO DO SISTEMA
+--------------------------------------------------------------------------------
+
+[A] ADMINISTRADOR GLOBAL / SUPERADMIN (MANUEL)
+----------------------------------------------
+Utilizador (Username):  manuel
+Palavra-passe (Senha):  admin123
+Cargo / Nivel:          DONO + SuperAdmin (is_superuser = True)
+Acessos Exclusivos:
+  * Balcao / POS Completo (Vendas, Caixa, Sangrias)
+  * Historico de Vendas & Recibos + Exportacao para Excel / CSV
+  * Painel do Dono & Auditoria Financeira
+  * Redefinicao de Senhas de Qualquer Operador da Loja
+  * Aba VIP "Gestao SaaS / Lojas":
+      - Registo de novas empresas clientes em 1 minuto
+      - Atribuicao de planos (Teste 14 dias, Basico, Pro, Ilimitado)
+      - Limites maximos de caixas por loja
+      - Bloqueio / Suspensao imediata de lojas com mensalidades em atraso
+      - Contacto direto via WhatsApp com o dono de cada loja
+
+[B] OPERADOR DE CAIXA DE TESTES (NZUZI)
+----------------------------------------
+Utilizador (Username):  operador_caixa
+Palavra-passe (Senha):  caixa123
+Cargo / Nivel:          OPERADOR (is_superuser = False)
+Permissoes:
+  * Abertura de turno e fundo de maneio inicial
+  * Registo de vendas e emissao de taloes
+  * Registo de sangrias de gaveta com motivo
+  * Fecho Cego de Caixa (sem visualizacao prévia de valores calculados)
+  * Bloqueado de: ver lucros, cancelar vendas ou alterar produtos
+
+
+3. MANUAL RAPIDO DE FUNCIONALIDADES
+--------------------------------------------------------------------------------
+
+[1] BALCAO / POS DE ALTA VELOCIDADE:
+  * Pesquisa rapida de artigos por nome ou leitor de codigo de barras USB.
+  * Suporte a tecla Enter e leitor continuo.
+  * Formas de pagamento: Dinheiro, TPA/Multicaixa, MCX Express, Transferencia e Misto.
+  * Botoes rapidos de cedulas de Kwanzas:
+      [Exato]  [500 Kz]  [1.000 Kz]  [2.000 Kz]  [5.000 Kz]  [10.000 Kz]
+  * Calculo automatico e rigoroso do troco a devolver.
+  * Botao [Auto-Ajustar TPA] para fechar contas mistas sem erros.
+  * Limpeza instantanea de produtos e reset do carrinho apos concluir venda.
+
+[2] ATALHOS DE TECLADO NO BALCAO (MODO CAIXA RAPIDO):
+  * F2:              Focar na barra de pesquisa / leitor de codigo de barras
+  * F4:              Selecionar pagamento em DINHEIRO
+  * F5:              Selecionar pagamento em TPA / MULTICAIXA
+  * F8:              Selecionar pagamento MISTO (Dinheiro + TPA)
+  * F9 ou Ctrl+Enter: Concluir e registar a venda
+  * Botao de Ecra Inteiro (Fullscreen / Quiosque) na barra superior
+
+[3] EFEITOS SONOROS NATIVOS (WEB AUDIO API):
+  * Bip duplo cristalino ao bipar ou adicionar artigos.
+  * Toque de acorde de caixa registadora ao concluir venda com sucesso.
+  * Tom de aviso caso ocorra erro ou bloqueio de validacao.
+  * Botao de Ativar/Desativar Som na barra de navegacao.
+
+[4] COMPROVATIVO / TALAO TERMICO & WHATSAPP:
+  * Formatado para impressoras termicas de taloes de 58mm e 80mm.
+  * Botao [Imprimir Talao].
+  * Botao [WhatsApp]: Envia o talao detalhado diretamente para o telemovel do
+    cliente em 1 clique (basta inserir o numero de Angola ex: 923123456).
+
+[5] CONTROLO ANTI-ROUBO E FECHO CEGO:
+  * O operador conta as notas fisicas na gaveta e introduz os valores sem
+    saber quanto o sistema faturou.
+  * O sistema compara e audita diferencas (quebras de caixa ou sobras).
+  * Envio automatico de resumo para o WhatsApp do Dono ao fechar o caixa.
+
+[6] GESTAO DE EQUIPA & RESET DE PALAVRAS-PASSE:
+  * No painel do Dono, cada operador tem o botao [Senha] para redefinir
+    palavras-passe esquecidas em 5 segundos.
+
+[7] EXPORTACAO EXCEL / CSV (1 CLIQUE):
+  * No Historico de Vendas e no Painel do Dono, botao [Exportar Excel (CSV)]
+    com compatibilidade UTF-8 BOM para abrir perfeitamente no Microsoft Excel.
+
+[8] APLICATIVO NATIVO PWA:
+  * O sistema possui manifest.json configurado.
+  * Pode ser instalado no telemovel, tablet ou computador como aplicativo
+    autonomo (sem barras de URL do navegador).
+
+
+4. COMO INICIAR O SISTEMA LOCALMENTE
+--------------------------------------------------------------------------------
+
+METODO RAPIDO (WINDOWS):
+  Basta dar 2 cliques no ficheiro:
+    iniciar_kumbucontrol.bat
+  O script liberta as portas, inicia o Django (porta 8005), o Vite (porta 5173)
+  e abre o navegador automaticamente.
+
+METODO MANUAL:
+  1. Backend:
+     cd backend
+     venv\Scripts\activate
+     python manage.py runserver 127.0.0.1:8005
+
+  2. Frontend:
+     cd frontend
+     npm run dev
+     Aceder a: http://localhost:5173
+
+
+5. VARIAVEIS DE AMBIENTE (BACKEND/.ENV)
+--------------------------------------------------------------------------------
+SECRET_KEY=sua-chave-secreta-de-producao
+DEBUG=False
+ALLOWED_HOSTS=*
+CSRF_TRUSTED_ORIGINS=https://*.onrender.com,https://*.vercel.app
+DATABASE_URL=postgresql://usuario:senha@ep-seu-host.neon.tech/neondb?sslmode=require
+WHATSAPP_API_URL=
+WHATSAPP_API_TOKEN=
+
+================================================================================
+               KUMBUCONTROL - CONTROLO TOTAL DO SEU NEGOCIO
+================================================================================
