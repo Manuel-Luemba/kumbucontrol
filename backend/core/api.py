@@ -22,9 +22,17 @@ auth_bearer = AuthBearer()
 
 api = NinjaAPI(
     title="KumbuControl API",
-    version="2.0.0",
+    version="2.0.2",
     description="Sistema Multi-tenant de Controlo de Caixa, Anti-Roubo e Gestão de Stock para Angola"
 )
+
+@api.get("/health", tags=["Sistema"])
+def health_check(request):
+    return {
+        "status": "online",
+        "versao": "2.0.2",
+        "servidor_tempo": timezone.now().isoformat()
+    }
 
 # -------------------------------------------------------------
 # SCHEMAS DE AUTENTICAÇÃO E GESTÃO DE EQUIPA
@@ -1176,39 +1184,43 @@ def editar_empresa_saas(request, empresa_id: int, data: EditarEmpresaSaaSSchema)
     if not is_usuario_superadmin(user):
         return api.create_response(request, {"erro": "Acesso negado: apenas o SuperAdmin pode editar empresas."}, status=403)
         
-    empresa = get_object_or_404(Empresa, id=empresa_id)
-    
-    if data.nome_empresa is not None and data.nome_empresa.strip():
-        empresa.nome = data.nome_empresa.strip()
-    if data.telefone_dono is not None and data.telefone_dono.strip():
-        empresa.telefone_dono = data.telefone_dono.strip()
-    if data.endereco is not None:
-        empresa.endereco = data.endereco.strip()
-    if data.plano is not None:
-        empresa.plano = data.plano
-    if data.max_usuarios is not None and data.max_usuarios > 0:
-        empresa.max_usuarios = data.max_usuarios
-    if data.ativo is not None:
-        empresa.ativo = data.ativo
+    try:
+        empresa = get_object_or_404(Empresa, id=empresa_id)
         
-    # Extensão ou Definição do período de teste
-    if data.dias_teste and data.dias_teste > 0:
-        empresa.dias_teste = data.dias_teste
-        empresa.data_expiracao_teste = timezone.now().date() + timedelta(days=data.dias_teste)
-        empresa.plano = 'TESTE'
-        empresa.ativo = True
-    elif data.adicionar_dias_teste and data.adicionar_dias_teste > 0:
-        hoje = timezone.now().date()
-        base = empresa.data_expiracao_teste or hoje
-        if base < hoje:
-            base = hoje
-        empresa.data_expiracao_teste = base + timedelta(days=data.adicionar_dias_teste)
-        empresa.dias_teste = (empresa.dias_teste or 0) + data.adicionar_dias_teste
-        empresa.plano = 'TESTE'
-        empresa.ativo = True
+        if data.nome_empresa is not None and data.nome_empresa.strip():
+            empresa.nome = data.nome_empresa.strip()
+        if data.telefone_dono is not None and data.telefone_dono.strip():
+            empresa.telefone_dono = data.telefone_dono.strip()
+        if data.endereco is not None:
+            empresa.endereco = data.endereco.strip()
+        if data.plano is not None:
+            empresa.plano = data.plano
+        if data.max_usuarios is not None and data.max_usuarios > 0:
+            empresa.max_usuarios = data.max_usuarios
+        if data.ativo is not None:
+            empresa.ativo = data.ativo
+            
+        # Extensão ou Definição do período de teste
+        if data.dias_teste is not None and data.dias_teste > 0:
+            empresa.dias_teste = int(data.dias_teste)
+            empresa.data_expiracao_teste = timezone.now().date() + timedelta(days=int(data.dias_teste))
+            empresa.plano = 'TESTE'
+            empresa.ativo = True
+        elif data.adicionar_dias_teste is not None and data.adicionar_dias_teste > 0:
+            hoje = timezone.now().date()
+            base = empresa.data_expiracao_teste or hoje
+            if base < hoje:
+                base = hoje
+            empresa.data_expiracao_teste = base + timedelta(days=int(data.adicionar_dias_teste))
+            empresa.dias_teste = (empresa.dias_teste or 0) + int(data.adicionar_dias_teste)
+            empresa.plano = 'TESTE'
+            empresa.ativo = True
 
-    empresa.save()
-    return {
-        "sucesso": True,
-        "mensagem": f"Dados da loja '{empresa.nome}' atualizados com sucesso!"
-    }
+        empresa.save()
+        return {
+            "sucesso": True,
+            "mensagem": f"Dados da loja '{empresa.nome}' atualizados com sucesso (prazo de teste: {empresa.dias_teste} dias até {empresa.data_expiracao_teste.strftime('%d/%m/%Y') if empresa.data_expiracao_teste else 'indefinido'})!"
+        }
+    except Exception as e:
+        logger.error(f"Erro ao editar empresa SaaS {empresa_id}: {e}", exc_info=True)
+        return api.create_response(request, {"erro": f"Erro interno ao atualizar loja: {str(e)}"}, status=500)

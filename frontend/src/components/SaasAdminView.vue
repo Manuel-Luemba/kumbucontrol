@@ -193,11 +193,12 @@ const whatsappUrl = (tel) => {
             </span>
             <!-- Detalhe do Prazo de Teste se for Plano TESTE -->
             <span 
-              v-if="emp.plano === 'TESTE' && emp.data_expiracao_teste"
+              v-if="emp.plano === 'TESTE'"
               class="text-[10px] font-bold px-2 py-0.5 rounded flex items-center gap-1"
               :class="emp.teste_expirado ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30' : 'bg-amber-500/10 text-amber-300 border border-amber-500/20'"
             >
-              <span>⏳</span> {{ emp.teste_expirado ? 'Teste Expirado' : (emp.dias_restantes_teste + ' dias restantes') }} (Válido até {{ emp.data_expiracao_teste }})
+              <span v-if="emp.data_expiracao_teste">⏳ {{ emp.teste_expirado ? 'Teste Expirado' : (emp.dias_restantes_teste + ' dias restantes') }} (Válido até {{ emp.data_expiracao_teste }})</span>
+              <span v-else>⏳ Teste: {{ emp.dias_teste || 14 }} dias (definir prazo)</span>
             </span>
             <span class="text-xs text-slate-400">
               Criada em: {{ emp.created_at }}
