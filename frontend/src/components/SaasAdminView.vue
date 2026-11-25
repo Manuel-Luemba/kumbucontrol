@@ -25,8 +25,8 @@ const formatKz = (val) => {
 
 const estenderTeste = (emp) => {
   const input = prompt(
-    `⏳ PROLONGAR TESTE - ${emp.nome}\n\nQuantos dias adicionais de teste pretende conceder a esta loja?\n(Ex: digite 30 para 1 mês extra, 45, 60, etc.)`,
-    '30'
+    `⏳ DEFINIR PRAZO DE TESTE - ${emp.nome}\n\nQuantos dias de teste pretende conceder a esta loja a contar de hoje?\n(Ex: digite 30 para 1 mês de teste, 45 para 45 dias, 60 para 2 meses, etc.):`,
+    emp.dias_teste || '30'
   )
   if (!input) return
   const dias = parseInt(input.trim())
@@ -236,13 +236,13 @@ const whatsappUrl = (tel) => {
 
         <!-- Ações do SuperAdmin -->
         <div class="flex items-center gap-2 pt-3 lg:pt-0 border-t lg:border-t-0 border-slate-800 flex-wrap">
-          <!-- Botão Estender Período de Teste -->
+          <!-- Botão Definir / Prolongar Prazo de Teste -->
           <button 
             @click="estenderTeste(emp)"
             class="px-3 py-2 text-xs font-bold rounded-xl transition-all border bg-purple-500/10 hover:bg-purple-500 text-purple-300 hover:text-slate-950 border-purple-500/30 flex items-center gap-1.5 active:scale-95"
-            title="Prolongar dias de teste grátis desta loja"
+            title="Definir dias de teste grátis para esta loja"
           >
-            <span>⏳ +Dias de Teste</span>
+            <span>⏳ Prazo de Teste</span>
           </button>
 
           <!-- Botão Toggle Ativo / Suspender -->

@@ -1,3 +1,5 @@
+import logging
+from datetime import timedelta
 from ninja import NinjaAPI, Schema
 from typing import List, Optional
 from decimal import Decimal
@@ -7,6 +9,8 @@ from django.shortcuts import get_object_or_404
 from django.contrib.auth import authenticate
 from django.contrib.auth.models import User
 from collections import defaultdict
+
+logger = logging.getLogger("kumbucontrol.api")
 
 from apps.empresas.models import Empresa, PerfilUsuario
 from apps.inventario.models import Categoria, Produto, MovimentoStock
@@ -1187,8 +1191,13 @@ def editar_empresa_saas(request, empresa_id: int, data: EditarEmpresaSaaSSchema)
     if data.ativo is not None:
         empresa.ativo = data.ativo
         
-    # Extensão do período de teste
-    if data.adicionar_dias_teste and data.adicionar_dias_teste > 0:
+    # Extensão ou Definição do período de teste
+    if data.dias_teste and data.dias_teste > 0:
+        empresa.dias_teste = data.dias_teste
+        empresa.data_expiracao_teste = timezone.now().date() + timedelta(days=data.dias_teste)
+        empresa.plano = 'TESTE'
+        empresa.ativo = True
+    elif data.adicionar_dias_teste and data.adicionar_dias_teste > 0:
         hoje = timezone.now().date()
         base = empresa.data_expiracao_teste or hoje
         if base < hoje:
@@ -1197,9 +1206,6 @@ def editar_empresa_saas(request, empresa_id: int, data: EditarEmpresaSaaSSchema)
         empresa.dias_teste = (empresa.dias_teste or 0) + data.adicionar_dias_teste
         empresa.plano = 'TESTE'
         empresa.ativo = True
-    elif data.dias_teste and data.dias_teste > 0:
-        empresa.dias_teste = data.dias_teste
-        empresa.data_expiracao_teste = timezone.now().date() + timedelta(days=data.dias_teste)
 
     empresa.save()
     return {

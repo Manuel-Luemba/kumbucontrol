@@ -476,12 +476,12 @@ const estenderTesteEmpresa = async (empresaId, dias) => {
   try {
     loadingAcao.value = true
     const res = await axios.put(`/api/saas/empresas/${empresaId}`, {
-      adicionar_dias_teste: dias
+      dias_teste: dias
     })
-    alert(res.data.mensagem || `Período de teste prolongado em +${dias} dias com sucesso!`)
+    alert(res.data.mensagem || `Prazo de teste atualizado para ${dias} dias com sucesso!`)
     await carregarEmpresasSaas()
   } catch (err) {
-    alert(err.response?.data?.erro || 'Erro ao estender prazo de teste.')
+    alert(err.response?.data?.erro || 'Erro ao alterar prazo de teste.')
   } finally {
     loadingAcao.value = false
   }
