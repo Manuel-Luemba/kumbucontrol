@@ -15,22 +15,22 @@ logger = logging.getLogger("kumbucontrol.api")
 from apps.empresas.models import Empresa, PerfilUsuario
 from apps.inventario.models import Categoria, Produto, MovimentoStock
 from apps.vendas.models import SessaoCaixa, Venda, ItemVenda, SangriaCaixa
-from apps.notificacoes.whatsapp import notificar_fecho_cego, notificar_venda_cancelada, notificar_sangria
+from apps.notificacoes.whatsapp import notificar_fecho_cego, notificar_venda_cancelada, notificar_sangria, formatar_moeda
 from core.auth import AuthBearer, gerar_token_jwt
 
 auth_bearer = AuthBearer()
 
 api = NinjaAPI(
     title="KumbuControl API",
-    version="2.0.2",
-    description="Sistema Multi-tenant de Controlo de Caixa, Anti-Roubo e Gestão de Stock para Angola"
+    version="2.1.0",
+    description="Sistema Multi-tenant de Controlo de Caixa, Anti-Roubo, Gestão de Stock e Social Commerce para Angola"
 )
 
 @api.get("/health", tags=["Sistema"])
 def health_check(request):
     return {
         "status": "online",
-        "versao": "2.0.2",
+        "versao": "2.1.0",
         "servidor_tempo": timezone.now().isoformat()
     }
 
@@ -1224,3 +1224,228 @@ def editar_empresa_saas(request, empresa_id: int, data: EditarEmpresaSaaSSchema)
     except Exception as e:
         logger.error(f"Erro ao editar empresa SaaS {empresa_id}: {e}", exc_info=True)
         return api.create_response(request, {"erro": f"Erro interno ao atualizar loja: {str(e)}"}, status=500)
+
+# -------------------------------------------------------------
+# ROTAS: INSTAGRAM & SOCIAL COMMERCE (Meta Messaging API)
+# -------------------------------------------------------------
+
+class InstagramConfigSchema(Schema):
+    instagram_ativo: bool = False
+    instagram_username: Optional[str] = ""
+    instagram_page_id: Optional[str] = ""
+    instagram_access_token: Optional[str] = ""
+    instagram_webhook_verify_token: Optional[str] = "kumbu_insta_verify_2026"
+    instagram_saudacao: Optional[str] = ""
+    instagram_instrucoes_pagamento: Optional[str] = ""
+
+class InstagramSimulacaoSchema(Schema):
+    mensagem: str
+
+def processar_mensagem_instagram(empresa: Empresa, texto: str) -> str:
+    texto_raw = (texto or "").strip()
+    texto_clean = texto_raw.lower()
+
+    # 1. Saudação genérica
+    palavras_saudacao = ['ola', 'olá', 'oi', 'boa tarde', 'bom dia', 'boa noite', 'opa', 'hey', 'tudo bem', 'ola boa tarde', 'ola bom dia']
+    eh_saudacao = any(texto_clean == s or texto_clean.startswith(s + " ") for s in palavras_saudacao) and len(texto_clean.split()) <= 4
+
+    if eh_saudacao:
+        saudacao = empresa.instagram_saudacao or f"Olá! Bem-vindo(a) à {empresa.nome}."
+        return (
+            f"✨ {saudacao}\n\n"
+            f"🛍️ *Consulta Rápida de Catálogo & Stock:*\n"
+            f"Diga o nome do artigo que procura (ex: *'quanto custa o brinco'*, *'tem anel dourado?'* ou *'preço'*).\n\n"
+            f"💳 {empresa.instagram_instrucoes_pagamento or 'Aceitamos pagamentos por Multicaixa Express.'}"
+        )
+
+    # 2. Informações de pagamento / Express / IBAN
+    palavras_pagamento = ['express', 'pagamento', 'iban', 'como pagar', 'conta', 'coordenadas', 'dados bancarios', 'comprovativo', 'talao', 'talão']
+    if any(p in texto_clean for p in palavras_pagamento):
+        return (
+            f"💳 *PAGAMENTO & RESERVA - {empresa.nome}*\n\n"
+            f"{empresa.instagram_instrucoes_pagamento or 'Envie o valor por Multicaixa Express e anexe o talão aqui no Direct.'}\n\n"
+            f"📱 WhatsApp da Loja: {empresa.telefone_dono}\n"
+            f"📦 Assim que enviar o comprovativo, reservamos de imediato o seu produto no balcão!"
+        )
+
+    # 3. Limpeza de termos para identificar artigos
+    stopwords = [
+        'quanto custa', 'qual o preco', 'qual o preço', 'qual o valor', 'preco', 'preço',
+        'valor', 'tem', 'ainda tem', 'ha', 'há', 'esta disponivel', 'está disponível',
+        'disponivel', 'voces tem', 'vcs tem', 'queria saber', 'pf', 'por favor', 'gostaria de',
+        'brinco de', 'colar de', 'anel de', 'o', 'a', 'os', 'as', 'um', 'uma', 'uns', 'umas', 'de', 'do', 'da'
+    ]
+    termo_busca = texto_clean
+    for sw in stopwords:
+        termo_busca = termo_busca.replace(sw, ' ')
+    termo_busca = ' '.join(termo_busca.split())
+
+    # Se a pergunta era genérica como "preço" ou "catálogo"
+    if not termo_busca:
+        produtos_destaque = Produto.objects.filter(empresa=empresa, ativo=True).order_by('-stock_atual')[:4]
+        if not produtos_destaque.exists():
+            return f"Olá! Ainda não temos artigos disponíveis de momento na loja {empresa.nome}. Para falar com a equipa: {empresa.telefone_dono}."
+        
+        lista = "\n".join([f"• *{p.nome}* — {formatar_moeda(p.preco_venda)} ({p.stock_atual} un em stock)" for p in produtos_destaque])
+        return (
+            f"✨ *Artigos em Destaque no Balcão:*\n\n"
+            f"{lista}\n\n"
+            f"Qual deles gostaria de reservar? {empresa.instagram_instrucoes_pagamento or ''}"
+        )
+
+    # 4. Pesquisar produtos na base da empresa
+    palavras = [p for p in termo_busca.split() if len(p) >= 2]
+    q_filter = models.Q()
+    for pal in palavras:
+        q_filter |= models.Q(nome__icontains=pal) | models.Q(categoria__nome__icontains=pal)
+    
+    produtos = Produto.objects.filter(models.Q(empresa=empresa, ativo=True) & q_filter).distinct()[:5]
+
+    if not produtos.exists():
+        produtos_populares = Produto.objects.filter(empresa=empresa, ativo=True).order_by('-stock_atual')[:3]
+        sugestoes = "\n".join([f"• {p.nome} ({formatar_moeda(p.preco_venda)})" for p in produtos_populares])
+        return (
+            f"🔍 Não encontramos artigos correspondentes a *'{termo_busca}'* no nosso stock atual.\n\n"
+            f"💡 *Sugestões disponíveis na loja:*\n{sugestoes}\n\n"
+            f"Deseja falar diretamente com a nossa equipa? WhatsApp: {empresa.telefone_dono}"
+        )
+
+    # 5. Formatar resposta de sucesso com preço em Kwanzas e stock atual
+    respostas = []
+    for prod in produtos:
+        if prod.stock_atual > 0:
+            status_stock = f"✅ *Disponível em Loja!* ({prod.stock_atual} un restantes)"
+        else:
+            status_stock = "⚠️ *Esgotado de momento no balcão*"
+            
+        respostas.append(
+            f"💍 *{prod.nome}*\n"
+            f"💵 Preço: *{formatar_moeda(prod.preco_venda)}*\n"
+            f"📦 Stock: {status_stock}"
+        )
+
+    produtos_texto = "\n\n".join(respostas)
+    return (
+        f"{produtos_texto}\n\n"
+        f"💳 *Para Encomendar / Reservar:*\n"
+        f"{empresa.instagram_instrucoes_pagamento or 'Pagamento por Multicaixa Express. Envie o comprovativo aqui.'}\n"
+        f"📍 Loja: {empresa.endereco or 'Luanda, Angola'}"
+    )
+
+@api.get("/instagram/config", auth=auth_bearer, tags=["Instagram / Social Commerce"])
+def obter_config_instagram(request):
+    empresa, user = get_empresa_and_user_from_request(request)
+    perfil = getattr(request, 'auth_perfil', None)
+    if perfil and perfil.cargo != 'DONO' and not user.is_superuser:
+        return api.create_response(request, {"erro": "Apenas o dono da loja tem acesso à configuração do Instagram."}, status=403)
+        
+    return {
+        "instagram_ativo": bool(empresa.instagram_ativo),
+        "instagram_username": empresa.instagram_username or "",
+        "instagram_page_id": empresa.instagram_page_id or "",
+        "instagram_access_token": empresa.instagram_access_token or "",
+        "instagram_webhook_verify_token": empresa.instagram_webhook_verify_token or "kumbu_insta_verify_2026",
+        "instagram_saudacao": empresa.instagram_saudacao or f"Olá! Bem-vindo(a) à {empresa.nome}. Como posso ajudar?",
+        "instagram_instrucoes_pagamento": empresa.instagram_instrucoes_pagamento or f"Para reservar o seu artigo, faça pagamento por Multicaixa Express para o contacto {empresa.telefone_dono} e envie o comprovativo aqui.",
+        "webhook_url": "https://kumbucontrol-api.onrender.com/api/webhooks/instagram",
+        "total_produtos_conectados": Produto.objects.filter(empresa=empresa, ativo=True).count()
+    }
+
+@api.post("/instagram/config", auth=auth_bearer, tags=["Instagram / Social Commerce"])
+def salvar_config_instagram(request, data: InstagramConfigSchema):
+    empresa, user = get_empresa_and_user_from_request(request)
+    perfil = getattr(request, 'auth_perfil', None)
+    if perfil and perfil.cargo != 'DONO' and not user.is_superuser:
+        return api.create_response(request, {"erro": "Apenas o dono da loja pode alterar configurações do Instagram."}, status=403)
+    
+    empresa.instagram_ativo = data.instagram_ativo
+    if data.instagram_username is not None:
+        empresa.instagram_username = data.instagram_username.strip()
+    if data.instagram_page_id is not None:
+        empresa.instagram_page_id = data.instagram_page_id.strip()
+    if data.instagram_access_token is not None:
+        empresa.instagram_access_token = data.instagram_access_token.strip()
+    if data.instagram_webhook_verify_token is not None and data.instagram_webhook_verify_token.strip():
+        empresa.instagram_webhook_verify_token = data.instagram_webhook_verify_token.strip()
+    if data.instagram_saudacao is not None:
+        empresa.instagram_saudacao = data.instagram_saudacao.strip()
+    if data.instagram_instrucoes_pagamento is not None:
+        empresa.instagram_instrucoes_pagamento = data.instagram_instrucoes_pagamento.strip()
+        
+    empresa.save()
+    return {
+        "sucesso": True,
+        "mensagem": "Configurações do Instagram & Vendas Online salvas com sucesso!"
+    }
+
+@api.post("/instagram/simular", auth=auth_bearer, tags=["Instagram / Social Commerce"])
+def simular_atendimento_instagram(request, data: InstagramSimulacaoSchema):
+    empresa, user = get_empresa_and_user_from_request(request)
+    resposta = processar_mensagem_instagram(empresa, data.mensagem)
+    return {
+        "sucesso": True,
+        "pergunta_cliente": data.mensagem,
+        "resposta_bot": resposta,
+        "empresa_nome": empresa.nome
+    }
+
+@api.get("/webhooks/instagram", tags=["Instagram / Social Commerce"])
+def meta_webhook_verification(request):
+    """Handshake da Meta para validação do Webhook"""
+    hub_mode = request.GET.get('hub.mode')
+    hub_token = request.GET.get('hub.verify_token')
+    hub_challenge = request.GET.get('hub.challenge')
+    
+    tokens_aceitos = ['kumbu_insta_verify_2026', 'kumbucontrol_webhook_2026']
+    from django.http import HttpResponse
+    if hub_mode == 'subscribe' and hub_token in tokens_aceitos:
+        return HttpResponse(hub_challenge, content_type="text/plain", status=200)
+    
+    if hub_mode == 'subscribe' and Empresa.objects.filter(instagram_webhook_verify_token=hub_token).exists():
+        return HttpResponse(hub_challenge, content_type="text/plain", status=200)
+        
+    return api.create_response(request, {"erro": "Token de verificação inválido."}, status=403)
+
+@api.post("/webhooks/instagram", tags=["Instagram / Social Commerce"])
+def meta_webhook_receiver(request):
+    """Recepção de eventos de mensagens do Instagram Direct"""
+    try:
+        import json
+        payload = json.loads(request.body.decode('utf-8'))
+        
+        for entry in payload.get('entry', []):
+            page_id = str(entry.get('id', ''))
+            empresa = Empresa.objects.filter(instagram_page_id=page_id, instagram_ativo=True).first()
+            if not empresa:
+                empresa = Empresa.objects.filter(instagram_ativo=True).first()
+            if not empresa:
+                continue
+
+            for messaging_event in entry.get('messaging', []):
+                sender_id = messaging_event.get('sender', {}).get('id')
+                message = messaging_event.get('message', {})
+                text = message.get('text')
+                
+                if message.get('is_echo'):
+                    continue
+                    
+                if sender_id and text:
+                    resposta_texto = processar_mensagem_instagram(empresa, text)
+                    
+                    if empresa.instagram_access_token:
+                        try:
+                            import requests
+                            meta_url = "https://graph.facebook.com/v19.0/me/messages"
+                            headers = {"Authorization": f"Bearer {empresa.instagram_access_token}"}
+                            body = {
+                                "recipient": {"id": sender_id},
+                                "message": {"text": resposta_texto}
+                            }
+                            requests.post(meta_url, json=body, headers=headers, timeout=5)
+                        except Exception as meta_err:
+                            logger.error(f"Erro ao enviar resposta via Meta Graph API: {meta_err}")
+                            
+        return {"status": "ok"}
+    except Exception as e:
+        logger.error(f"Erro no webhook do Instagram: {e}", exc_info=True)
+        return {"status": "error", "detalhe": str(e)}

@@ -20,6 +20,25 @@ class Empresa(models.Model):
     max_usuarios = models.PositiveIntegerField(default=2, verbose_name="Limite de Utilizadores / Caixas")
     ativo = models.BooleanField(default=True, verbose_name="Conta Ativa (Acesso Liberado)")
     
+    # Integração Instagram & Social Commerce
+    instagram_ativo = models.BooleanField(default=False, verbose_name="Integração Instagram Ativa")
+    instagram_username = models.CharField(max_length=100, blank=True, null=True, verbose_name="Utilizador Instagram (@da_loja)")
+    instagram_page_id = models.CharField(max_length=100, blank=True, null=True, verbose_name="ID da Página Facebook / Meta")
+    instagram_access_token = models.TextField(blank=True, null=True, verbose_name="Token de Acesso Meta")
+    instagram_webhook_verify_token = models.CharField(max_length=100, default="kumbu_insta_verify_2026", verbose_name="Token de Verificação Webhook")
+    instagram_saudacao = models.TextField(
+        blank=True,
+        null=True,
+        default="Olá! Bem-vindo à nossa loja. Sou o assistente automático KumbuControl. Como posso ajudar?",
+        verbose_name="Mensagem de Saudação Automática"
+    )
+    instagram_instrucoes_pagamento = models.TextField(
+        blank=True,
+        null=True,
+        default="Para encomendar e reservar o seu artigo, envie pagamento por Multicaixa Express e anexe o comprovativo aqui.",
+        verbose_name="Instruções de Pagamento Multicaixa Express"
+    )
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

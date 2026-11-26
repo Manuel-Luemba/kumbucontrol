@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed } from 'vue'
 import axios from 'axios'
+import InstagramCommerceView from './InstagramCommerceView.vue'
 
 const props = defineProps({
   resumoDono: Object,
@@ -9,6 +10,8 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['atualizar', 'abrir-talao', 'abrir-cancelamento', 'abrir-modal-operador'])
+
+const subAba = ref('resumo') // 'resumo', 'equipa', 'instagram'
 
 const formatKz = (val) => {
   return Number(val || 0).toLocaleString('pt-AO') + ' Kz'
@@ -131,6 +134,40 @@ const exportarResumoDia = () => {
         </button>
       </div>
     </div>
+
+    <!-- Sub-Abas do Painel do Dono -->
+    <div class="flex items-center gap-2 border-b border-slate-800 pb-3 overflow-x-auto">
+      <button 
+        type="button"
+        @click="subAba = 'resumo'"
+        class="px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shrink-0 active:scale-95"
+        :class="subAba === 'resumo' ? 'bg-emerald-500 text-slate-950 shadow-md font-black' : 'text-slate-400 hover:text-white bg-slate-900 border border-slate-800'"
+      >
+        <span>📊</span> Resumo & Auditoria
+      </button>
+
+      <button 
+        type="button"
+        @click="subAba = 'equipa'"
+        class="px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shrink-0 active:scale-95"
+        :class="subAba === 'equipa' ? 'bg-blue-600 text-white shadow-md font-black' : 'text-slate-400 hover:text-white bg-slate-900 border border-slate-800'"
+      >
+        <span>👥</span> Equipa & Caixas ({{ equipa?.length || 1 }})
+      </button>
+
+      <button 
+        type="button"
+        @click="subAba = 'instagram'"
+        class="px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shrink-0 active:scale-95"
+        :class="subAba === 'instagram' ? 'bg-gradient-to-r from-purple-600 via-pink-600 to-amber-600 text-white shadow-lg shadow-pink-600/20 font-black' : 'text-pink-400 hover:text-pink-300 bg-slate-900 border border-pink-500/20'"
+      >
+        <span>📸</span> Instagram & Vendas Online
+        <span class="px-1.5 py-0.2 text-[9px] rounded-full uppercase tracking-wider font-black bg-pink-500/20 text-pink-300 border border-pink-500/30">Novo</span>
+      </button>
+    </div>
+
+    <!-- ABA 1: RESUMO DO DIA E AUDITORIA -->
+    <div v-show="subAba === 'resumo'" class="space-y-6">
 
     <!-- Cards de Métricas Principais (4 Colunas) -->
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -316,59 +353,6 @@ const exportarResumoDia = () => {
 
     </div>
 
-    <!-- SEÇÃO: GESTÃO DE EQUIPA (CAIXAS DA LOJA) -->
-    <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg">
-      <div class="flex items-center justify-between pb-3 border-b border-slate-800">
-        <div>
-          <h3 class="font-black text-sm text-white flex items-center gap-2">
-            <span>👥</span> Equipa de Operadores & Caixas da Loja
-          </h3>
-          <p class="text-xs text-slate-400">
-            Controlo de acessos individuais para auditoria anti-roubo de cada operador
-          </p>
-        </div>
-        <button 
-          @click="emit('abrir-modal-operador')"
-          class="px-3 py-1.5 bg-blue-600 hover:bg-blue-500 text-xs font-bold text-white rounded-xl transition-all"
-        >
-          + Novo Caixa
-        </button>
-      </div>
-
-      <div class="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        <div 
-          v-for="op in equipa" 
-          :key="op.id"
-          class="bg-slate-950 p-3.5 rounded-xl border border-slate-800 flex items-center justify-between"
-        >
-          <div class="flex items-center gap-2.5">
-            <div class="w-8 h-8 rounded-lg bg-slate-800 flex items-center justify-center font-bold text-xs text-slate-300">
-              {{ op.first_name[0] }}
-            </div>
-            <div>
-              <div class="text-xs font-bold text-white">{{ op.first_name }} {{ op.last_name }}</div>
-              <div class="text-[10px] text-slate-500 font-mono">@{{ op.username }}</div>
-            </div>
-          </div>
-          <div class="flex items-center gap-2">
-            <span 
-              class="text-[10px] uppercase font-bold px-2 py-0.5 rounded-full"
-              :class="op.cargo === 'DONO' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'bg-blue-500/10 text-blue-400 border border-blue-500/20'"
-            >
-              {{ op.cargo }}
-            </span>
-            <button
-              @click="abrirModalRedefinirSenha(op)"
-              class="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded-lg text-[10px] font-bold border border-slate-700 transition-all active:scale-95 flex items-center gap-1"
-              title="Redefinir palavra-passe deste utilizador"
-            >
-              🔑 Senha
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-
     <!-- SEÇÃO: EXTRATO DE VENDAS RECENTES COM AÇÃO DE CANCELAMENTO PELO DONO -->
     <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg">
       <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between pb-3 border-b border-slate-800 gap-2">
@@ -550,6 +534,73 @@ const exportarResumoDia = () => {
       </div>
 
     </div>
+    </div>
+    <!-- FIM DA ABA 1: RESUMO DO DIA E AUDITORIA -->
+
+    <!-- ABA 2: EQUIPA & CAIXAS DA LOJA -->
+    <div v-show="subAba === 'equipa'" class="space-y-6">
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg">
+        <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+          <div>
+            <h3 class="font-black text-sm text-white flex items-center gap-2">
+              <span>👥</span> Equipa de Operadores & Caixas da Loja
+            </h3>
+            <p class="text-xs text-slate-400">
+              Controlo de acessos individuais para auditoria anti-roubo de cada operador
+            </p>
+          </div>
+          <button 
+            @click="emit('abrir-modal-operador')"
+            class="px-3.5 py-2 bg-blue-600 hover:bg-blue-500 text-xs font-bold text-white rounded-xl transition-all shadow-md active:scale-95 flex items-center gap-1.5"
+          >
+            <span>👤</span> + Novo Caixa
+          </button>
+        </div>
+
+        <div class="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          <div 
+            v-for="op in equipa" 
+            :key="op.id"
+            class="bg-slate-950 p-3.5 rounded-xl border border-slate-800 flex items-center justify-between"
+          >
+            <div class="flex items-center gap-2.5">
+              <div class="w-8 h-8 rounded-lg bg-slate-800 flex items-center justify-center font-bold text-xs text-slate-300">
+                {{ (op.first_name || op.username)[0].toUpperCase() }}
+              </div>
+              <div>
+                <div class="text-xs font-bold text-white">{{ op.first_name }} {{ op.last_name }}</div>
+                <div class="text-[10px] text-slate-500 font-mono">@{{ op.username }}</div>
+              </div>
+            </div>
+            <div class="flex items-center gap-2">
+              <span 
+                class="text-[10px] uppercase font-bold px-2 py-0.5 rounded-full"
+                :class="op.cargo === 'DONO' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'bg-blue-500/10 text-blue-400 border border-blue-500/20'"
+              >
+                {{ op.cargo }}
+              </span>
+              <button
+                @click="abrirModalRedefinirSenha(op)"
+                class="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded-lg text-[10px] font-bold border border-slate-700 transition-all active:scale-95 flex items-center gap-1"
+                title="Redefinir palavra-passe deste utilizador"
+              >
+                🔑 Senha
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <!-- FIM DA ABA 2: EQUIPA -->
+
+    <!-- ABA 3: INSTAGRAM & VENDAS ONLINE -->
+    <div v-show="subAba === 'instagram'">
+      <InstagramCommerceView 
+        :empresaNome="resumoDono?.empresa" 
+        :telefoneDono="resumoDono?.telefone_dono" 
+      />
+    </div>
+    <!-- FIM DA ABA 3: INSTAGRAM -->
 
     <!-- Modal de Redefinição de Senha do Operador -->
     <div 
