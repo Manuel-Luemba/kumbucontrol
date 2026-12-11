@@ -22,7 +22,7 @@ auth_bearer = AuthBearer()
 
 api = NinjaAPI(
     title="KumbuControl API",
-    version="3.0.0",
+    version="3.1.0",
     description="Sistema Multi-tenant de Controlo de Caixa, Anti-Roubo, Gestão de Stock e Social Commerce para Angola"
 )
 
@@ -30,7 +30,7 @@ api = NinjaAPI(
 def health_check(request):
     return {
         "status": "online",
-        "versao": "3.0.0",
+        "versao": "3.1.0",
         "servidor_tempo": timezone.now().isoformat()
     }
 
@@ -1210,6 +1210,7 @@ class CriarEmpresaSaaSSchema(Schema):
     nome_empresa: str
     telefone_dono: Optional[str] = ""
     endereco: Optional[str] = ""
+    instagram_username: Optional[str] = ""
     plano: str = "TESTE"  # TESTE, BASICO, PRO, ILIMITADO
     dias_teste: Optional[int] = 14
     max_usuarios: int = 2
@@ -1221,6 +1222,9 @@ class EditarEmpresaSaaSSchema(Schema):
     nome_empresa: Optional[str] = None
     telefone_dono: Optional[str] = None
     endereco: Optional[str] = None
+    instagram_username: Optional[str] = None
+    slug: Optional[str] = None
+    valor_mensalidade: Optional[float] = None
     plano: Optional[str] = None
     dias_teste: Optional[int] = None
     adicionar_dias_teste: Optional[int] = None
@@ -1233,8 +1237,9 @@ def listar_empresas_saas(request):
     if not is_usuario_superadmin(user):
         return api.create_response(request, {"erro": "Acesso negado: apenas o Administrador Global (SuperAdmin) tem acesso a esta área."}, status=403)
     
-    empresas = Empresa.objects.prefetch_related('usuarios__user', 'vendas').all().order_by('-id')
+    empresas = Empresa.objects.prefetch_related('usuarios__user', 'vendas', 'pagamentos_saas').all().order_by('-id')
     resultado = []
+    hoje = timezone.now().date()
     
     for emp in empresas:
         if not emp.slug:
@@ -1243,11 +1248,21 @@ def listar_empresas_saas(request):
         vendas_concluidas = emp.vendas.filter(status='CONCLUIDA')
         faturado_total = sum(v.total for v in vendas_concluidas)
         total_pago_saas = sum(p.valor for p in emp.pagamentos_saas.all())
+
+        # Último acesso mais recente entre todos os utilizadores da loja
+        acessos = [u.ultimo_acesso for u in emp.usuarios.all() if u.ultimo_acesso]
+        ultimo_acesso_dt = max(acessos) if acessos else None
+
+        # Calcular dias para vencer (teste ou renovação)
+        data_ref = emp.data_expiracao_teste if emp.plano == 'TESTE' else emp.data_proxima_renovacao
+        dias_para_vencer = (data_ref - hoje).days if data_ref else None
+        vence_em_breve = dias_para_vencer is not None and dias_para_vencer <= 5
         
         resultado.append({
             "id": emp.id,
             "nome": emp.nome,
             "slug": emp.slug,
+            "instagram_username": emp.instagram_username or "",
             "telefone_dono": emp.telefone_dono,
             "endereco": emp.endereco or "",
             "plano": emp.plano,
@@ -1259,10 +1274,14 @@ def listar_empresas_saas(request):
             "data_expiracao_teste": emp.data_expiracao_teste.strftime("%d/%m/%Y") if emp.data_expiracao_teste else None,
             "dias_restantes_teste": emp.dias_restantes_teste,
             "teste_expirado": emp.teste_expirado,
+            "dias_para_vencer": dias_para_vencer,
+            "vence_em_breve": vence_em_breve,
+            "ultimo_acesso": ultimo_acesso_dt.strftime("%d/%m/%Y %H:%M") if ultimo_acesso_dt else None,
             "max_usuarios": emp.max_usuarios,
             "total_usuarios": emp.usuarios.count(),
             "ativo": emp.ativo,
             "created_at": emp.created_at.strftime("%d/%m/%Y"),
+            "dono_user_id": dono_perfil.user.id if dono_perfil else None,
             "dono_username": dono_perfil.user.username if dono_perfil else "Sem dono",
             "dono_nome": (dono_perfil.user.first_name or dono_perfil.user.username) if dono_perfil else "",
             "total_vendas": vendas_concluidas.count(),
@@ -1298,10 +1317,12 @@ def criar_empresa_saas(request, data: CriarEmpresaSaaSSchema):
 
         with transaction.atomic():
             # 1. Criar Empresa
+            insta_limpo = (data.instagram_username or "").strip().lstrip("@")
             empresa = Empresa.objects.create(
                 nome=nome_emp,
                 telefone_dono=(data.telefone_dono or "").strip(),
                 endereco=(data.endereco or "").strip(),
+                instagram_username=insta_limpo or None,
                 plano=data.plano or "TESTE",
                 dias_teste=dias_teste_val,
                 data_expiracao_teste=data_exp,
@@ -1370,6 +1391,15 @@ def editar_empresa_saas(request, empresa_id: int, data: EditarEmpresaSaaSSchema)
             empresa.telefone_dono = data.telefone_dono.strip()
         if data.endereco is not None:
             empresa.endereco = data.endereco.strip()
+        if data.instagram_username is not None:
+            empresa.instagram_username = data.instagram_username.strip().lstrip("@") or None
+        if data.slug is not None and data.slug.strip():
+            from django.utils.text import slugify
+            novo_slug = slugify(data.slug.strip())
+            if novo_slug and not Empresa.objects.filter(slug=novo_slug).exclude(id=empresa.id).exists():
+                empresa.slug = novo_slug
+        if data.valor_mensalidade is not None and data.valor_mensalidade > 0:
+            empresa.valor_mensalidade = Decimal(str(data.valor_mensalidade))
         if data.plano is not None:
             empresa.plano = data.plano
         if data.max_usuarios is not None and data.max_usuarios > 0:
@@ -1945,3 +1975,139 @@ def listar_pagamentos_saas(request):
             for p in pags
         ]
     }
+
+
+# -------------------------------------------------------------
+# ROTAS: GESTÃO AVANÇADA DE CONTAS, RESET SENHA & MODO SUPORTE
+# -------------------------------------------------------------
+
+class AlterarMinhaSenhaSchema(Schema):
+    senha_atual: str
+    nova_senha: str
+
+@api.post("/auth/alterar-minha-senha", auth=auth_bearer, tags=["Autenticação"])
+def alterar_minha_senha(request, data: AlterarMinhaSenhaSchema):
+    user = getattr(request, 'auth_user', None) or getattr(request, 'auth', None)
+    if not user or not user.check_password(data.senha_atual):
+        return api.create_response(request, {"erro": "A palavra-passe atual está incorreta."}, status=400)
+    if not data.nova_senha or len(data.nova_senha.strip()) < 4:
+        return api.create_response(request, {"erro": "A nova palavra-passe deve ter pelo menos 4 caracteres."}, status=400)
+    user.set_password(data.nova_senha.strip())
+    user.save()
+    return {"sucesso": True, "mensagem": "A sua palavra-passe foi atualizada com sucesso!"}
+
+@api.get("/saas/empresas/{empresa_id}/usuarios", auth=auth_bearer, tags=["SaaS Admin"])
+def listar_usuarios_empresa_saas(request, empresa_id: int):
+    user = getattr(request, 'auth_user', None) or getattr(request, 'auth', None)
+    if not is_usuario_superadmin(user):
+        return api.create_response(request, {"erro": "Acesso negado."}, status=403)
+
+    empresa = get_object_or_404(Empresa, id=empresa_id)
+    perfis = PerfilUsuario.objects.filter(empresa=empresa).select_related('user').order_by('cargo', 'id')
+    return [
+        {
+            "id": p.user.id,
+            "username": p.user.username,
+            "nome": (p.user.first_name or p.user.username),
+            "cargo": p.cargo,
+            "ativo": bool(p.user.is_active),
+            "telefone": p.telefone or "",
+            "sessao_ativa": bool(p.session_token_id),
+            "ultimo_acesso": p.ultimo_acesso.strftime("%d/%m/%Y %H:%M") if p.ultimo_acesso else "Nunca entrou"
+        }
+        for p in perfis
+    ]
+
+@api.post("/saas/usuarios/{user_id}/redefinir-senha", auth=auth_bearer, tags=["SaaS Admin"])
+def saas_redefinir_senha_usuario(request, user_id: int, data: RedefinirSenhaSchema):
+    admin_user = getattr(request, 'auth_user', None) or getattr(request, 'auth', None)
+    if not is_usuario_superadmin(admin_user):
+        return api.create_response(request, {"erro": "Acesso negado: apenas SuperAdmin."}, status=403)
+
+    nova_senha = (data.nova_senha or "").strip()
+    if len(nova_senha) < 4:
+        return api.create_response(request, {"erro": "A nova palavra-passe deve ter pelo menos 4 caracteres."}, status=400)
+
+    alvo = get_object_or_404(User, id=user_id)
+    alvo.set_password(nova_senha)
+    alvo.save()
+    # Derrubar sessão antiga por segurança
+    perfil = getattr(alvo, 'perfil', None)
+    if perfil:
+        perfil.session_token_id = None
+        perfil.save(update_fields=['session_token_id'])
+
+    return {
+        "sucesso": True,
+        "username": alvo.username,
+        "mensagem": f"Palavra-passe do utilizador '@{alvo.username}' redefinida com sucesso!"
+    }
+
+@api.post("/saas/usuarios/{user_id}/toggle-ativo", auth=auth_bearer, tags=["SaaS Admin"])
+def saas_toggle_usuario_ativo(request, user_id: int):
+    admin_user = getattr(request, 'auth_user', None) or getattr(request, 'auth', None)
+    if not is_usuario_superadmin(admin_user):
+        return api.create_response(request, {"erro": "Acesso negado."}, status=403)
+
+    alvo = get_object_or_404(User, id=user_id)
+    if alvo.id == admin_user.id:
+        return api.create_response(request, {"erro": "Não pode desativar a sua própria conta SuperAdmin."}, status=400)
+
+    alvo.is_active = not alvo.is_active
+    alvo.save()
+    perfil = getattr(alvo, 'perfil', None)
+    if perfil and not alvo.is_active:
+        perfil.session_token_id = None
+        perfil.save(update_fields=['session_token_id'])
+
+    estado = "ativado" if alvo.is_active else "bloqueado"
+    return {"sucesso": True, "ativo": alvo.is_active, "mensagem": f"Utilizador '@{alvo.username}' {estado}!"}
+
+@api.post("/saas/empresas/{empresa_id}/impersonate", auth=auth_bearer, tags=["SaaS Admin"])
+def saas_entrar_como_loja(request, empresa_id: int):
+    """Modo Suporte: SuperAdmin entra como Dono da loja cliente sem alterar a senha nem derrubar a sessão dela"""
+    admin_user = getattr(request, 'auth_user', None) or getattr(request, 'auth', None)
+    if not is_usuario_superadmin(admin_user):
+        return api.create_response(request, {"erro": "Acesso negado."}, status=403)
+
+    empresa = get_object_or_404(Empresa, id=empresa_id)
+    token_suporte = gerar_token_jwt(admin_user, empresa_override=empresa, impersonated_by=admin_user.username)
+    return {
+        "sucesso": True,
+        "token": token_suporte,
+        "usuario": {
+            "id": admin_user.id,
+            "username": admin_user.username,
+            "first_name": f"Suporte ({empresa.nome})",
+            "last_name": "",
+            "is_superuser": False,
+            "is_impersonating": True,
+            "cargo": "DONO",
+            "empresa_id": empresa.id,
+            "empresa_nome": empresa.nome,
+            "telefone_dono": empresa.telefone_dono,
+            "plano": empresa.get_plano_display(),
+            "max_usuarios": empresa.max_usuarios,
+            "total_usuarios": empresa.usuarios.count()
+        }
+    }
+
+@api.delete("/saas/empresas/{empresa_id}", auth=auth_bearer, tags=["SaaS Admin"])
+def eliminar_empresa_saas(request, empresa_id: int):
+    admin_user = getattr(request, 'auth_user', None) or getattr(request, 'auth', None)
+    if not is_usuario_superadmin(admin_user):
+        return api.create_response(request, {"erro": "Acesso negado."}, status=403)
+
+    if empresa_id == 1:
+        return api.create_response(request, {"erro": "A loja principal do sistema (#1) não pode ser eliminada."}, status=400)
+
+    empresa = get_object_or_404(Empresa, id=empresa_id)
+    nome = empresa.nome
+    # Remover utilizadores exclusivos desta empresa (não superusers)
+    with transaction.atomic():
+        for perfil in list(empresa.usuarios.select_related('user').all()):
+            if not perfil.user.is_superuser:
+                perfil.user.delete()
+        empresa.delete()
+
+    return {"sucesso": True, "mensagem": f"Loja '{nome}' eliminada permanentemente."}

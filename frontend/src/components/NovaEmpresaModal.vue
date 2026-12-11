@@ -12,6 +12,7 @@ const nomeEmpresa = ref('')
 const nomeDono = ref('')
 const telefoneDono = ref('+244 ')
 const endereco = ref('')
+const instagramUsername = ref('')
 const plano = ref('TESTE')
 const diasTeste = ref(14)
 const maxUsuarios = ref(2)
@@ -25,6 +26,7 @@ watch(() => props.isOpen, (aberto) => {
     nomeDono.value = ''
     telefoneDono.value = '+244 '
     endereco.value = ''
+    instagramUsername.value = ''
     plano.value = 'TESTE'
     diasTeste.value = 14
     maxUsuarios.value = 2
@@ -62,6 +64,7 @@ const submeter = () => {
     nome_dono: nomeDono.value.trim() || usernameDono.value.trim(),
     telefone_dono: telefoneDono.value.trim(),
     endereco: endereco.value.trim(),
+    instagram_username: instagramUsername.value.trim().replace(/^@/, ''),
     plano: plano.value,
     dias_teste: plano.value === 'TESTE' ? Number(diasTeste.value || 14) : null,
     max_usuarios: Number(maxUsuarios.value || 2),
@@ -102,14 +105,25 @@ const submeter = () => {
       <form @submit.prevent="submeter" class="mt-4 space-y-3.5">
         
         <!-- Dados da Loja -->
-        <div>
-          <label class="block text-xs font-bold text-slate-300 mb-1">Nome da Empresa / Estabelecimento *</label>
-          <input 
-            type="text" 
-            v-model="nomeEmpresa"
-            placeholder="Ex: Comercial & Depósito Cazenga"
-            class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-purple-500 font-semibold"
-          />
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-bold text-slate-300 mb-1">Nome da Empresa / Loja *</label>
+            <input 
+              type="text" 
+              v-model="nomeEmpresa"
+              placeholder="Ex: Comercial & Depósito Cazenga"
+              class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-purple-500 font-semibold"
+            />
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-pink-300 mb-1">📸 Instagram (@da_loja)</label>
+            <input 
+              type="text" 
+              v-model="instagramUsername"
+              placeholder="Ex: jacishop_ao (opcional)"
+              class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-pink-500"
+            />
+          </div>
         </div>
 
         <div class="grid grid-cols-2 gap-3">

@@ -2,6 +2,7 @@
 import { ref, computed } from 'vue'
 import axios from 'axios'
 import { toast } from '../utils/toast'
+import GerirContaSaasModal from './GerirContaSaasModal.vue'
 
 const props = defineProps({
   empresas: {
@@ -15,11 +16,56 @@ const emit = defineEmits([
   'atualizar',
   'abrir-modal-nova-empresa',
   'toggle-status-empresa',
-  'estender-teste'
+  'estender-teste',
+  'entrar-como-loja'
 ])
 
 const busca = ref('')
 const filtroStatus = ref('TODAS') // 'TODAS', 'ATIVAS', 'BLOQUEADAS'
+
+// Modal Completo de Gerir Conta (Editar, Reset Senha, Utilizadores, Eliminar)
+const empresaParaGerir = ref(null)
+
+// Modal Alterar Própria Senha (SuperAdmin)
+const isModalMinhaSenhaOpen = ref(false)
+const senhaAtualInput = ref('')
+const novaMinhaSenhaInput = ref('')
+const loadingMinhaSenha = ref(false)
+
+const alterarMinhaSenha = async () => {
+  if (!senhaAtualInput.value || !novaMinhaSenhaInput.value || novaMinhaSenhaInput.value.trim().length < 4) {
+    toast.warning('Informe a senha atual e uma nova senha com pelo menos 4 caracteres.')
+    return
+  }
+  try {
+    loadingMinhaSenha.value = true
+    const res = await axios.post('/api/auth/alterar-minha-senha', {
+      senha_atual: senhaAtualInput.value,
+      nova_senha: novaMinhaSenhaInput.value.trim()
+    })
+    toast.success(res.data?.mensagem || 'Palavra-passe atualizada!')
+    isModalMinhaSenhaOpen.value = false
+    senhaAtualInput.value = ''
+    novaMinhaSenhaInput.value = ''
+  } catch (err) {
+    toast.error(err.response?.data?.erro || 'Erro ao alterar palavra-passe.')
+  } finally {
+    loadingMinhaSenha.value = false
+  }
+}
+
+const cobrarRenovacaoWhatsApp = (emp) => {
+  const tel = (emp.telefone_dono || '').replace(/\D/g, '')
+  if (!tel) {
+    toast.warning('Esta loja não tem WhatsApp registado.')
+    return
+  }
+  const telFinal = tel.startsWith('244') ? tel : `244${tel}`
+  const msg = `Olá *${emp.dono_nome || emp.nome}*! 👋\nDa equipa *KumbuControl* — passamos para lembrar que a assinatura da loja *${emp.nome}* está próxima da renovação (mensalidade: *${formatKz(emp.valor_mensalidade || 15000)}*).\n\nEnvie o comprovativo por Multicaixa Express para mantermos o seu caixa e catálogo 100% ativos sem interrupções! 🚀`
+  window.open(`https://wa.me/${telFinal}?text=${encodeURIComponent(msg)}`, '_blank')
+}
+
+const lojasAVencer = computed(() => props.empresas.filter(e => e.vence_em_breve).length)
 
 // Modal Elegante de Prazo de Teste (Substitui prompt() nativo)
 const empresaParaTeste = ref(null)
@@ -132,13 +178,20 @@ const whatsappUrl = (tel) => {
         </p>
       </div>
 
-      <div class="flex items-center gap-2.5">
+      <div class="flex items-center gap-2 flex-wrap">
+        <button
+          @click="isModalMinhaSenhaOpen = true"
+          class="px-3.5 py-2.5 bg-slate-800 hover:bg-slate-700 text-xs font-bold text-amber-300 rounded-xl transition-all border border-slate-700 flex items-center gap-1.5 active:scale-95"
+          title="Alterar a tua própria palavra-passe de SuperAdmin"
+        >
+          <span>🔐</span> Minha Senha
+        </button>
         <button 
           @click="emit('atualizar')" 
           :disabled="loading"
           class="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 rounded-xl transition-all border border-slate-700 flex items-center gap-1.5 active:scale-95"
         >
-          <span>🔄</span> {{ loading ? 'A Carregar...' : 'Atualizar Lojas' }}
+          <span>🔄</span> {{ loading ? 'A Carregar...' : 'Atualizar' }}
         </button>
         <button 
           @click="emit('abrir-modal-nova-empresa')" 
@@ -147,6 +200,18 @@ const whatsappUrl = (tel) => {
           <span>➕</span> Nova Loja Cliente
         </button>
       </div>
+    </div>
+
+    <!-- Banner de Receita SaaS & Alertas de Vencimento -->
+    <div class="flex flex-wrap items-center justify-between gap-3 bg-slate-900/70 border border-slate-800 px-5 py-3 rounded-2xl text-xs">
+      <div class="flex items-center gap-4 flex-wrap">
+        <span>💰 Receita Recebida em Mensalidades: <strong class="text-emerald-400 font-black">{{ formatKz(totalRecebidoSaas) }}</strong></span>
+        <span class="text-slate-700">|</span>
+        <span>🛡️ Anti-Fraude: <strong class="text-teal-400">Sessão Única Ativa (1 dispositivo por utilizador)</strong></span>
+      </div>
+      <span v-if="lojasAVencer > 0" class="px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 font-black text-[11px]">
+        ⚠️ {{ lojasAVencer }} {{ lojasAVencer === 1 ? 'loja vence' : 'lojas vencem' }} em breve
+      </span>
     </div>
 
     <!-- Cards de Métricas SaaS -->
@@ -274,25 +339,55 @@ const whatsappUrl = (tel) => {
           </div>
 
           <div class="text-[11px] text-slate-400 flex items-center gap-3 pt-1 flex-wrap">
-            <span>Caixas / Utilizadores: <strong class="text-slate-200">{{ emp.total_usuarios }} / {{ emp.max_usuarios }}</strong></span>
+            <span>Caixas: <strong class="text-slate-200">{{ emp.total_usuarios }} / {{ emp.max_usuarios }}</strong></span>
             <span>•</span>
             <span>Vendas: <strong class="text-slate-200">{{ emp.total_vendas }}</strong></span>
             <span>•</span>
             <span>Faturado: <strong class="text-emerald-400">{{ formatKz(emp.faturado_total) }}</strong></span>
-            <span v-if="emp.data_proxima_renovacao">• 📅 Próx. Renovação: <strong class="text-amber-300">{{ emp.data_proxima_renovacao }}</strong></span>
+            <span v-if="emp.ultimo_acesso">• 👀 Último acesso: <strong class="text-slate-200">{{ emp.ultimo_acesso }}</strong></span>
+            <span v-else>• 👀 <span class="text-slate-500">Sem acesso recente</span></span>
+            <span v-if="emp.data_proxima_renovacao">• 📅 Renovação: <strong class="text-amber-300">{{ emp.data_proxima_renovacao }}</strong></span>
             <span v-if="emp.slug">• <a :href="`/loja/${emp.slug}`" target="_blank" class="text-teal-400 hover:underline font-bold">🛍️ Catálogo</a></span>
           </div>
         </div>
 
         <!-- Ações do SuperAdmin -->
         <div class="flex items-center gap-2 pt-3 lg:pt-0 border-t lg:border-t-0 border-slate-800 flex-wrap">
+          <!-- Botão Modo Suporte (Entrar como Loja) -->
+          <button
+            @click="emit('entrar-como-loja', emp.id)"
+            class="px-3 py-2 text-xs font-bold rounded-xl transition-all border bg-indigo-500/15 hover:bg-indigo-500 text-indigo-300 hover:text-white border-indigo-500/30 flex items-center gap-1.5 active:scale-95"
+            title="Entrar no painel desta loja em Modo Suporte (sem alterar a senha da cliente)"
+          >
+            <span>👁️ Entrar (Suporte)</span>
+          </button>
+
+          <!-- Botão Gerir Conta (Reset Senha, Editar, Utilizadores, Eliminar) -->
+          <button
+            @click="empresaParaGerir = emp"
+            class="px-3 py-2 text-xs font-bold rounded-xl transition-all border bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700 flex items-center gap-1.5 active:scale-95"
+            title="Resetar senhas, editar dados/limites, ver utilizadores ou eliminar loja"
+          >
+            <span>⚙️ Gerir Conta</span>
+          </button>
+
+          <!-- Botão Cobrar Renovação (WhatsApp) se vence em breve -->
+          <button
+            v-if="emp.vence_em_breve"
+            @click="cobrarRenovacaoWhatsApp(emp)"
+            class="px-3 py-2 text-xs font-bold rounded-xl transition-all border bg-amber-500/15 hover:bg-amber-500 text-amber-300 hover:text-slate-950 border-amber-500/30 flex items-center gap-1 active:scale-95"
+            title="Enviar aviso de renovação no WhatsApp"
+          >
+            <span>💬 Cobrar</span>
+          </button>
+
           <!-- Botão Renovar Mensalidade (Pago) -->
           <button
             @click="abrirModalRenovacao(emp)"
             class="px-3 py-2 text-xs font-bold rounded-xl transition-all border bg-emerald-500/15 hover:bg-emerald-500 text-emerald-300 hover:text-slate-950 border-emerald-500/30 flex items-center gap-1.5 active:scale-95"
             title="Registar pagamento de mensalidade e renovar assinatura"
           >
-            <span>💳 Renovar (Pago)</span>
+            <span>💳 Renovar</span>
           </button>
 
           <!-- Botão Definir / Prolongar Prazo de Teste -->
@@ -301,19 +396,19 @@ const whatsappUrl = (tel) => {
             class="px-3 py-2 text-xs font-bold rounded-xl transition-all border bg-purple-500/10 hover:bg-purple-500 text-purple-300 hover:text-slate-950 border-purple-500/30 flex items-center gap-1.5 active:scale-95"
             title="Definir dias de teste grátis para esta loja"
           >
-            <span>⏳ Prazo de Teste</span>
+            <span>⏳ Teste</span>
           </button>
 
           <!-- Botão Toggle Ativo / Suspender -->
           <button 
             @click="emit('toggle-status-empresa', emp.id)"
-            class="px-3.5 py-2 text-xs font-bold rounded-xl transition-all border flex items-center gap-1.5 active:scale-95"
+            class="px-3 py-2 text-xs font-bold rounded-xl transition-all border flex items-center gap-1 active:scale-95"
             :class="emp.ativo 
               ? 'bg-rose-500/10 hover:bg-rose-500 text-rose-400 hover:text-white border-rose-500/20' 
               : 'bg-emerald-500/10 hover:bg-emerald-500 text-emerald-400 hover:text-slate-950 border-emerald-500/20'"
             :title="emp.ativo ? 'Suspender acesso da loja' : 'Liberar acesso da loja'"
           >
-            <span>{{ emp.ativo ? '🔒 Bloquear Loja' : '🔓 Ativar Loja' }}</span>
+            <span>{{ emp.ativo ? '🔒 Bloquear' : '🔓 Ativar' }}</span>
           </button>
         </div>
 
@@ -397,6 +492,39 @@ const whatsappUrl = (tel) => {
           <button @click="empresaParaRenovar = null" class="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl text-xs font-bold">Cancelar</button>
           <button @click="confirmarRenovacao" :disabled="loadingRenovacao" class="px-5 py-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 rounded-xl text-xs font-black">
             {{ loadingRenovacao ? 'A Registar...' : '✓ Confirmar Pagamento' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal Completo: Gerir Conta da Loja (Editar, Reset Senhas, Utilizadores, Eliminar) -->
+    <GerirContaSaasModal
+      :empresa="empresaParaGerir"
+      @close="empresaParaGerir = null"
+      @atualizar="emit('atualizar')"
+    />
+
+    <!-- Modal Alterar Própria Senha do SuperAdmin -->
+    <div v-if="isModalMinhaSenhaOpen" class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+      <div class="bg-slate-900 border border-amber-500/30 w-full max-w-md rounded-2xl p-6 shadow-2xl space-y-4">
+        <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+          <h3 class="font-black text-sm text-white">🔐 Alterar Minha Palavra-Passe (SuperAdmin)</h3>
+          <button @click="isModalMinhaSenhaOpen = false" class="text-slate-400 hover:text-white font-bold">✕</button>
+        </div>
+        <div class="space-y-3 text-xs">
+          <div>
+            <label class="block font-bold text-slate-400 mb-1">Palavra-passe Atual</label>
+            <input v-model="senhaAtualInput" type="password" placeholder="••••••••" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-white focus:outline-none focus:border-amber-500" />
+          </div>
+          <div>
+            <label class="block font-bold text-slate-400 mb-1">Nova Palavra-passe (mín. 4 caracteres)</label>
+            <input v-model="novaMinhaSenhaInput" type="password" placeholder="Nova senha forte..." class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-white focus:outline-none focus:border-amber-500" />
+          </div>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button @click="isModalMinhaSenhaOpen = false" class="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl text-xs font-bold">Cancelar</button>
+          <button @click="alterarMinhaSenha" :disabled="loadingMinhaSenha" class="px-5 py-2 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl text-xs font-black">
+            {{ loadingMinhaSenha ? 'A Guardar...' : 'Salvar Nova Senha' }}
           </button>
         </div>
       </div>

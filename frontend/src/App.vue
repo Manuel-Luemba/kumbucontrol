@@ -152,8 +152,56 @@ onMounted(() => {
 
   window.addEventListener('kumbu_auth_expired', () => {
     usuarioLogado.value = null
+    const motivo = sessionStorage.getItem('kumbu_logout_reason')
+    if (motivo) {
+      toast.warning(motivo, 8000)
+      sessionStorage.removeItem('kumbu_logout_reason')
+    }
   })
 })
+
+const emModoSuporte = ref(Boolean(localStorage.getItem('kumbu_admin_backup_token')))
+
+const entrarComoLoja = async (empresaId) => {
+  try {
+    loadingAcao.value = true
+    const res = await axios.post(`/api/saas/empresas/${empresaId}/impersonate`)
+    if (res.data?.token && res.data?.usuario) {
+      // Guardar sessão original do SuperAdmin
+      if (!localStorage.getItem('kumbu_admin_backup_token')) {
+        localStorage.setItem('kumbu_admin_backup_token', localStorage.getItem('kumbu_token') || '')
+        localStorage.setItem('kumbu_admin_backup_user', localStorage.getItem('kumbu_user') || '')
+      }
+      localStorage.setItem('kumbu_token', res.data.token)
+      localStorage.setItem('kumbu_user', JSON.stringify(res.data.usuario))
+      usuarioLogado.value = res.data.usuario
+      emModoSuporte.value = true
+      currentTab.value = 'dashboard'
+      toast.info(`Modo Suporte ativo: a gerir '${res.data.usuario.empresa_nome}' sem alterar a senha do cliente.`)
+      await carregarDados()
+    }
+  } catch (err) {
+    toast.error(err.response?.data?.erro || 'Erro ao iniciar Modo Suporte.')
+  } finally {
+    loadingAcao.value = false
+  }
+}
+
+const sairModoSuporte = async () => {
+  const backupToken = localStorage.getItem('kumbu_admin_backup_token')
+  const backupUser = localStorage.getItem('kumbu_admin_backup_user')
+  if (backupToken && backupUser) {
+    localStorage.setItem('kumbu_token', backupToken)
+    localStorage.setItem('kumbu_user', backupUser)
+    localStorage.removeItem('kumbu_admin_backup_token')
+    localStorage.removeItem('kumbu_admin_backup_user')
+    emModoSuporte.value = false
+    usuarioLogado.value = JSON.parse(backupUser)
+    currentTab.value = 'saas'
+    toast.success('Voltou para o Painel SuperAdmin!')
+    await carregarDados()
+  }
+}
 
 const onLoginSucesso = (usuario) => {
   usuarioLogado.value = usuario
@@ -552,6 +600,23 @@ const estenderTesteEmpresa = async (empresaId, dias) => {
 
   <!-- APLICAÇÃO PRINCIPAL (SE ESTIVER AUTENTICADO) -->
   <div v-else class="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans">
+
+    <!-- Barra Fixa de Modo Suporte (Quando SuperAdmin está a aceder à conta de uma loja cliente) -->
+    <div
+      v-if="emModoSuporte"
+      class="bg-gradient-to-r from-indigo-700 via-purple-700 to-indigo-700 text-white px-4 py-2 text-xs font-bold flex flex-wrap items-center justify-between gap-2 shadow-lg z-50"
+    >
+      <div class="flex items-center gap-2">
+        <span>👁️</span>
+        <span>MODO SUPORTE SUPERADMIN — A visualizar e gerir a loja: <strong class="underline">{{ usuarioLogado?.empresa_nome }}</strong></span>
+      </div>
+      <button
+        @click="sairModoSuporte"
+        class="px-3.5 py-1 bg-white text-indigo-950 hover:bg-slate-100 font-black rounded-lg text-[11px] transition-all active:scale-95"
+      >
+        ← Voltar ao SuperAdmin
+      </button>
+    </div>
     
     <!-- Navbar Superior -->
     <Navbar 
@@ -652,6 +717,7 @@ const estenderTesteEmpresa = async (empresaId, dias) => {
         @abrir-modal-nova-empresa="isNovaEmpresaOpen = true"
         @toggle-status-empresa="toggleStatusEmpresa"
         @estender-teste="estenderTesteEmpresa"
+        @entrar-como-loja="entrarComoLoja"
       />
 
     </main>

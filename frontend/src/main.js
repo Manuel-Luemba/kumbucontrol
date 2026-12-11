@@ -17,14 +17,22 @@ axios.interceptors.request.use((config) => {
   return Promise.reject(error)
 })
 
-// Interceptor para redirecionar para o login se a sessão expirar ou token for inválido
+// Interceptor para redirecionar para o login se a sessão expirar ou for iniciada noutro dispositivo
 axios.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response && error.response.status === 401) {
-      localStorage.removeItem('kumbu_token')
-      localStorage.removeItem('kumbu_user')
-      window.dispatchEvent(new Event('kumbu_auth_expired'))
+      const tinhaToken = Boolean(localStorage.getItem('kumbu_token'))
+      const reqUrl = error.config?.url || ''
+      if (tinhaToken && !reqUrl.includes('/api/auth/login')) {
+        sessionStorage.setItem(
+          'kumbu_logout_reason',
+          'A sua sessão foi encerrada porque esta conta foi aberta noutro dispositivo (ou expirou). Cada utilizador só pode estar ativo num dispositivo de cada vez.'
+        )
+        localStorage.removeItem('kumbu_token')
+        localStorage.removeItem('kumbu_user')
+        window.dispatchEvent(new Event('kumbu_auth_expired'))
+      }
     }
     return Promise.reject(error)
   }
