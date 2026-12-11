@@ -5,7 +5,7 @@ const props = defineProps({
   codigo: String, // 'CONTA_EXPIRADA' | 'CONTA_SUSPENSA'
   whatsappSuporte: {
     type: String,
-    default: '244923123456'
+    default: '244935145471'
   }
 })
 

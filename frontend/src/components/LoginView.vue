@@ -35,7 +35,7 @@ const destaques = [
 
 const pedirTesteWhatsApp = () => {
   const msg = 'Olá Equipa KumbuControl! Vi o sistema e gostaria de pedir um teste gratuito para a minha loja.'
-  window.open(`https://wa.me/244923123456?text=${encodeURIComponent(msg)}`, '_blank')
+  window.open(`https://wa.me/244935145471?text=${encodeURIComponent(msg)}`, '_blank')
 }
 
 const fazerLogin = async () => {
