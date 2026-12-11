@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import axios from 'axios'
+import { analisarVideoUrl } from '../utils/toast'
 
 const props = defineProps({
   slug: {
@@ -22,6 +23,17 @@ const carrinhoAberto = ref(false)
 const nomeCliente = ref('')
 const bairroEntrega = ref('')
 const tipoPedido = ref('ENTREGA') // 'ENTREGA' | 'LOJA'
+const produtoVideoAberto = ref(null)
+
+const videoInfoAtual = computed(() => {
+  if (!produtoVideoAberto.value?.video_url) return null
+  return analisarVideoUrl(produtoVideoAberto.value.video_url)
+})
+
+const ehVideoNativo = (url) => {
+  if (!url) return false
+  return url.startsWith('data:video/') || /\.(mp4|webm|ogg|mov)(\?.*)?$/i.test(url.trim())
+}
 
 const formatKz = (val) => Number(val || 0).toLocaleString('pt-AO') + ' Kz'
 
@@ -197,15 +209,24 @@ onMounted(carregarCatalogo)
             class="bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden flex flex-col shadow-lg hover:border-emerald-500/40 transition-all"
             :class="!prod.disponivel ? 'opacity-60' : ''"
           >
-            <!-- Imagem do Produto -->
-            <div class="aspect-square bg-slate-950 relative flex items-center justify-center overflow-hidden">
+            <!-- Imagem / Vídeo do Produto -->
+            <div class="aspect-square bg-slate-950 relative flex items-center justify-center overflow-hidden group">
               <img
                 v-if="prod.imagem_url"
                 :src="prod.imagem_url"
                 :alt="prod.nome"
                 class="w-full h-full object-cover"
               />
-              <div v-else class="text-4xl text-slate-700">🛍️</div>
+              <video
+                v-else-if="prod.video_url && ehVideoNativo(prod.video_url)"
+                :src="prod.video_url"
+                muted
+                playsinline
+                loop
+                autoplay
+                class="w-full h-full object-cover"
+              ></video>
+              <div v-else class="text-4xl text-slate-700">{{ prod.video_url ? '🎬' : '🛍️' }}</div>
 
               <span
                 class="absolute top-2 left-2 text-[9px] font-black uppercase px-2 py-0.5 rounded-full backdrop-blur-md"
@@ -213,6 +234,17 @@ onMounted(carregarCatalogo)
               >
                 {{ prod.disponivel ? `${prod.stock_atual} un disponíveis` : 'Esgotado' }}
               </span>
+
+              <!-- Botão Play Vídeo Anúncio -->
+              <button
+                v-if="prod.video_url"
+                type="button"
+                @click.stop="produtoVideoAberto = prod"
+                class="absolute bottom-2 right-2 px-2.5 py-1 rounded-full bg-gradient-to-r from-pink-600 to-purple-600 hover:scale-105 text-white text-[10px] font-black shadow-lg flex items-center gap-1 transition-all"
+                title="Assistir vídeo de demonstração deste artigo"
+              >
+                <span>▶</span> Ver Vídeo
+              </button>
             </div>
 
             <!-- Info -->
@@ -331,6 +363,78 @@ onMounted(carregarCatalogo)
             >
               <span>💬</span> Enviar Pedido / Reservar no WhatsApp
             </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Modal Player de Vídeo Estilo Reels / Anúncio -->
+      <div v-if="produtoVideoAberto && videoInfoAtual" class="fixed inset-0 z-50 bg-slate-950/92 backdrop-blur-md flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-pink-500/30 w-full max-w-md rounded-3xl overflow-hidden shadow-2xl flex flex-col max-h-[92vh]">
+          <div class="flex items-center justify-between px-4 py-3 border-b border-slate-800">
+            <div class="min-w-0 pr-2">
+              <div class="text-xs font-black text-white truncate">🎬 {{ produtoVideoAberto.nome }}</div>
+              <div class="text-[11px] text-emerald-400 font-black">{{ formatKz(produtoVideoAberto.preco_venda) }}</div>
+            </div>
+            <button
+              @click="produtoVideoAberto = null"
+              class="w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs shrink-0"
+            >
+              ✕
+            </button>
+          </div>
+
+          <div class="bg-black flex items-center justify-center min-h-[340px] max-h-[62vh] overflow-hidden">
+            <video
+              v-if="videoInfoAtual.tipo === 'native'"
+              :src="videoInfoAtual.src"
+              controls
+              autoplay
+              playsinline
+              loop
+              class="w-full h-full max-h-[62vh] object-contain"
+            ></video>
+
+            <iframe
+              v-else-if="videoInfoAtual.tipo === 'iframe'"
+              :src="videoInfoAtual.src"
+              class="w-full h-[460px] border-0"
+              allow="autoplay; encrypted-media; picture-in-picture"
+              allowfullscreen
+            ></iframe>
+
+            <div v-else class="p-8 text-center space-y-3">
+              <div class="text-4xl">🎬</div>
+              <p class="text-xs text-slate-300">Este vídeo está hospedado numa plataforma externa.</p>
+              <a
+                :href="videoInfoAtual.original"
+                target="_blank"
+                class="inline-block px-5 py-2.5 bg-pink-600 hover:bg-pink-500 text-white font-black rounded-xl text-xs"
+              >
+                Abrir Vídeo Externo ↗
+              </a>
+            </div>
+          </div>
+
+          <div class="p-4 border-t border-slate-800 flex items-center gap-2">
+            <button
+              v-if="produtoVideoAberto.disponivel"
+              @click="adicionarAoCarrinho(produtoVideoAberto); produtoVideoAberto = null; carrinhoAberto = true"
+              class="flex-1 py-3 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black rounded-xl text-xs shadow-lg active:scale-95 transition-all"
+            >
+              🛍️ Quero Este! ({{ formatKz(produtoVideoAberto.preco_venda) }})
+            </button>
+            <span v-else class="flex-1 text-center py-2.5 bg-slate-800 text-rose-400 rounded-xl text-xs font-bold">
+              Artigo Esgotado no Momento
+            </span>
+            <a
+              v-if="videoInfoAtual.original"
+              :href="videoInfoAtual.original"
+              target="_blank"
+              class="px-3.5 py-3 bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold rounded-xl text-xs shrink-0"
+              title="Abrir vídeo original"
+            >
+              ↗
+            </a>
           </div>
         </div>
       </div>

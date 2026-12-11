@@ -21,6 +21,7 @@ class Produto(models.Model):
     nome = models.CharField(max_length=200, verbose_name="Nome do Produto")
     codigo_barras = models.CharField(max_length=100, blank=True, null=True, verbose_name="Código de Barras / SKU")
     imagem_url = models.TextField(blank=True, null=True, verbose_name="Foto do Produto (URL ou Base64)")
+    video_url = models.TextField(blank=True, null=True, verbose_name="Vídeo do Produto (Link Reels/TikTok/YouTube/MP4 ou Upload curto)")
     preco_custo = models.DecimalField(max_digits=12, decimal_places=2, default=0.00, verbose_name="Preço de Custo (Kz)")
     preco_venda = models.DecimalField(max_digits=12, decimal_places=2, verbose_name="Preço de Venda (Kz)")
     stock_atual = models.IntegerField(default=0, verbose_name="Stock Atual")

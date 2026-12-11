@@ -465,8 +465,12 @@ const produtosFiltrados = computed(() => {
                   </span>
                 </div>
               </div>
-              <div v-if="prod.imagem_url" class="mb-2.5 -mx-1 -mt-1 rounded-xl overflow-hidden bg-slate-950 h-24 border border-slate-800/80">
+              <div v-if="prod.imagem_url" class="mb-2.5 -mx-1 -mt-1 rounded-xl overflow-hidden bg-slate-950 h-24 border border-slate-800/80 relative">
                 <img :src="prod.imagem_url" :alt="prod.nome" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
+                <span v-if="prod.video_url" class="absolute bottom-1 right-1 px-1.5 py-0.5 rounded-md bg-pink-600/90 text-white text-[9px] font-black shadow">🎬 Vídeo</span>
+              </div>
+              <div v-else-if="prod.video_url" class="mb-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-pink-500/15 border border-pink-500/30 text-pink-300 text-[9px] font-black">
+                🎬 Com Vídeo
               </div>
               <h3 class="font-bold text-sm text-slate-100 group-hover:text-emerald-400 transition-colors line-clamp-2">
                 {{ prod.nome }}

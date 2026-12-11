@@ -98,6 +98,7 @@ class ProdutoSchema(Schema):
     stock_minimo: int
     codigo_barras: Optional[str] = None
     imagem_url: Optional[str] = None
+    video_url: Optional[str] = None
     categoria_id: Optional[int] = None
     categoria_nome: Optional[str] = None
 
@@ -109,6 +110,7 @@ class CriarProdutoSchema(Schema):
     stock_minimo: Optional[int] = 5
     codigo_barras: Optional[str] = None
     imagem_url: Optional[str] = None
+    video_url: Optional[str] = None
     categoria_id: Optional[int] = None
 
 class AjustarStockSchema(Schema):
@@ -147,6 +149,7 @@ class EditarProdutoSchema(Schema):
     stock_minimo: Optional[int] = None
     codigo_barras: Optional[str] = None
     imagem_url: Optional[str] = None
+    video_url: Optional[str] = None
     categoria_id: Optional[int] = None
     ativo: Optional[bool] = None
 
@@ -500,6 +503,7 @@ def listar_produtos(request):
             "stock_minimo": p.stock_minimo,
             "codigo_barras": p.codigo_barras,
             "imagem_url": p.imagem_url,
+            "video_url": p.video_url,
             "categoria_id": p.categoria_id,
             "categoria_nome": p.categoria.nome if p.categoria else "Geral"
         }
@@ -523,7 +527,8 @@ def criar_produto(request, data: CriarProdutoSchema):
             stock_atual=data.stock_atual,
             stock_minimo=data.stock_minimo or 5,
             codigo_barras=data.codigo_barras.strip() if data.codigo_barras else None,
-            imagem_url=data.imagem_url.strip() if data.imagem_url else None
+            imagem_url=data.imagem_url.strip() if data.imagem_url else None,
+            video_url=data.video_url.strip() if data.video_url else None
         )
 
         if data.stock_atual > 0:
@@ -594,6 +599,8 @@ def editar_produto(request, produto_id: int, data: EditarProdutoSchema):
         produto.codigo_barras = data.codigo_barras.strip() or None
     if data.imagem_url is not None:
         produto.imagem_url = data.imagem_url.strip() or None
+    if data.video_url is not None:
+        produto.video_url = data.video_url.strip() or None
     if data.categoria_id is not None:
         cat = Categoria.objects.filter(id=data.categoria_id, empresa=empresa).first()
         produto.categoria = cat
@@ -1660,6 +1667,7 @@ def obter_catalogo_publico(request, slug: str):
                 "stock_atual": p.stock_atual,
                 "disponivel": p.stock_atual > 0,
                 "imagem_url": p.imagem_url,
+                "video_url": p.video_url,
                 "categoria_nome": p.categoria.nome if p.categoria else "Geral"
             }
             for p in produtos

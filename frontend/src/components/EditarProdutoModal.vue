@@ -1,6 +1,6 @@
 <script setup>
 import { ref, watch } from 'vue'
-import { comprimirImagemParaBase64 } from '../utils/toast'
+import { comprimirImagemParaBase64, lerVideoParaBase64 } from '../utils/toast'
 
 const props = defineProps({
   isOpen: Boolean,
@@ -17,6 +17,7 @@ const precoCusto = ref(0)
 const stockMinimo = ref(5)
 const codigoBarras = ref('')
 const imagemUrl = ref('')
+const videoUrl = ref('')
 const erro = ref('')
 
 const onSelecionarFoto = async (e) => {
@@ -24,6 +25,17 @@ const onSelecionarFoto = async (e) => {
   if (!file) return
   try {
     imagemUrl.value = await comprimirImagemParaBase64(file)
+  } catch (err) {
+    erro.value = err.message
+  }
+}
+
+const onSelecionarVideo = async (e) => {
+  const file = e.target.files?.[0]
+  if (!file) return
+  try {
+    erro.value = ''
+    videoUrl.value = await lerVideoParaBase64(file, 4)
   } catch (err) {
     erro.value = err.message
   }
@@ -41,6 +53,7 @@ watch(() => props.produto, (novo) => {
     stockMinimo.value = novo.stock_minimo || 5
     codigoBarras.value = novo.codigo_barras || ''
     imagemUrl.value = novo.imagem_url || ''
+    videoUrl.value = novo.video_url || ''
     erro.value = ''
   }
 }, { immediate: true })
@@ -62,7 +75,8 @@ const submeter = () => {
     preco_custo: Number(precoCusto.value || 0),
     stock_minimo: Number(stockMinimo.value || 5),
     codigo_barras: codigoBarras.value.trim() || null,
-    imagem_url: imagemUrl.value || ''
+    imagem_url: imagemUrl.value || '',
+    video_url: videoUrl.value.trim() || ''
   })
 }
 </script>
@@ -184,6 +198,34 @@ const submeter = () => {
                 Remover
               </button>
             </div>
+          </div>
+        </div>
+
+        <!-- Vídeo de Anúncio -->
+        <div class="bg-slate-950 border border-slate-800 rounded-2xl p-3 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <label class="text-xs font-bold text-pink-300 flex items-center gap-1.5">
+              <span>🎬</span> Vídeo de Anúncio
+            </label>
+            <div class="flex items-center gap-2">
+              <label class="px-2.5 py-1 bg-pink-500/15 hover:bg-pink-500 text-pink-300 hover:text-white border border-pink-500/30 rounded-lg text-[10px] font-bold cursor-pointer transition-all">
+                Carregar (até 4MB)
+                <input type="file" accept="video/mp4,video/webm,video/quicktime" @change="onSelecionarVideo" class="hidden" />
+              </label>
+              <button v-if="videoUrl" type="button" @click="videoUrl = ''" class="text-[10px] text-rose-400 hover:underline font-bold">
+                Remover
+              </button>
+            </div>
+          </div>
+          <input
+            v-if="!videoUrl.startsWith('data:video/')"
+            type="text"
+            v-model="videoUrl"
+            placeholder="Link Instagram Reels, TikTok, YouTube Shorts ou MP4..."
+            class="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-[11px] text-white placeholder-slate-500 focus:outline-none focus:border-pink-500"
+          />
+          <div v-else class="flex items-center gap-2 text-[11px] text-emerald-400 font-bold bg-emerald-500/10 border border-emerald-500/20 rounded-xl px-3 py-2">
+            <span>✓</span> Vídeo curto anexado a este produto!
           </div>
         </div>
 
