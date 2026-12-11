@@ -1,5 +1,6 @@
 <script setup>
 import { ref, watch } from 'vue'
+import { comprimirImagemParaBase64 } from '../utils/toast'
 
 const props = defineProps({
   isOpen: Boolean,
@@ -19,6 +20,17 @@ const prodPrecoCusto = ref(null)
 const prodStockAtual = ref(10)
 const prodStockMinimo = ref(5)
 const prodCodigoBarras = ref('')
+const prodImagemUrl = ref('')
+
+const onSelecionarFoto = async (e) => {
+  const file = e.target.files?.[0]
+  if (!file) return
+  try {
+    prodImagemUrl.value = await comprimirImagemParaBase64(file)
+  } catch (err) {
+    erro.value = err.message
+  }
+}
 
 // Form Categoria
 const catNome = ref('')
@@ -36,6 +48,7 @@ watch(() => props.isOpen, (newVal) => {
     prodStockAtual.value = 10
     prodStockMinimo.value = 5
     prodCodigoBarras.value = ''
+    prodImagemUrl.value = ''
   }
 })
 
@@ -57,7 +70,8 @@ const submeterProduto = () => {
     preco_custo: prodPrecoCusto.value ? Number(prodPrecoCusto.value) : 0,
     stock_atual: Number(prodStockAtual.value || 0),
     stock_minimo: Number(prodStockMinimo.value || 5),
-    codigo_barras: prodCodigoBarras.value.trim() || null
+    codigo_barras: prodCodigoBarras.value.trim() || null,
+    imagem_url: prodImagemUrl.value || null
   })
 }
 
@@ -209,6 +223,26 @@ const submeterCategoria = () => {
           </div>
         </div>
 
+        <!-- Foto do Produto (Opcional - para Balcão e Catálogo Online) -->
+        <div class="bg-slate-950 border border-slate-800 rounded-2xl p-3 flex items-center gap-3">
+          <div class="w-14 h-14 rounded-xl bg-slate-900 border border-slate-800 overflow-hidden flex items-center justify-center shrink-0">
+            <img v-if="prodImagemUrl" :src="prodImagemUrl" alt="Preview" class="w-full h-full object-cover" />
+            <span v-else class="text-xl text-slate-600">📷</span>
+          </div>
+          <div class="flex-1 min-w-0">
+            <label class="block text-xs font-bold text-slate-300 mb-1">Foto do Produto (Catálogo Online & POS)</label>
+            <div class="flex items-center gap-2">
+              <label class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-[11px] font-bold cursor-pointer transition-all">
+                Escolher Foto
+                <input type="file" accept="image/*" @change="onSelecionarFoto" class="hidden" />
+              </label>
+              <button v-if="prodImagemUrl" type="button" @click="prodImagemUrl = ''" class="text-[11px] text-rose-400 hover:underline font-semibold">
+                Remover
+              </button>
+            </div>
+          </div>
+        </div>
+
         <p v-if="erro" class="text-xs text-rose-400 font-semibold">
           {{ erro }}
         </p>
@@ -259,6 +293,26 @@ const submeterCategoria = () => {
               {{ c.nome }}
               <span class="text-[10px] text-slate-500 ml-1">({{ c.total_produtos }} prods)</span>
             </span>
+          </div>
+        </div>
+
+        <!-- Foto do Produto (Opcional - para Balcão e Catálogo Online) -->
+        <div class="bg-slate-950 border border-slate-800 rounded-2xl p-3 flex items-center gap-3">
+          <div class="w-14 h-14 rounded-xl bg-slate-900 border border-slate-800 overflow-hidden flex items-center justify-center shrink-0">
+            <img v-if="prodImagemUrl" :src="prodImagemUrl" alt="Preview" class="w-full h-full object-cover" />
+            <span v-else class="text-xl text-slate-600">📷</span>
+          </div>
+          <div class="flex-1 min-w-0">
+            <label class="block text-xs font-bold text-slate-300 mb-1">Foto do Produto (Catálogo Online & POS)</label>
+            <div class="flex items-center gap-2">
+              <label class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-[11px] font-bold cursor-pointer transition-all">
+                Escolher Foto
+                <input type="file" accept="image/*" @change="onSelecionarFoto" class="hidden" />
+              </label>
+              <button v-if="prodImagemUrl" type="button" @click="prodImagemUrl = ''" class="text-[11px] text-rose-400 hover:underline font-semibold">
+                Remover
+              </button>
+            </div>
           </div>
         </div>
 

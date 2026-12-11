@@ -2,16 +2,48 @@
 import { ref, computed } from 'vue'
 import axios from 'axios'
 import InstagramCommerceView from './InstagramCommerceView.vue'
+import FiadoDespesasView from './FiadoDespesasView.vue'
+import { toast } from '../utils/toast'
 
 const props = defineProps({
   resumoDono: Object,
   equipa: Array,
-  loading: Boolean
+  loading: Boolean,
+  periodoAtivo: {
+    type: String,
+    default: 'hoje'
+  }
 })
 
-const emit = defineEmits(['atualizar', 'abrir-talao', 'abrir-cancelamento', 'abrir-modal-operador'])
+const emit = defineEmits(['atualizar', 'mudar-periodo', 'abrir-talao', 'abrir-cancelamento', 'abrir-modal-operador'])
 
-const subAba = ref('resumo') // 'resumo', 'equipa', 'instagram'
+const subAba = ref('resumo') // 'resumo', 'fiado', 'catalogo', 'equipa', 'instagram'
+
+const maxSerieGrafico = computed(() => {
+  const serie = props.resumoDono?.serie_diaria || []
+  const maxVal = Math.max(...serie.map(d => d.total || 0), 1)
+  return maxVal
+})
+
+const urlCatalogoPublico = computed(() => {
+  const slug = props.resumoDono?.empresa_slug || 'loja'
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://kumbucontrol.vercel.app'
+  return `${origin}/loja/${slug}`
+})
+
+const copiarLinkCatalogo = () => {
+  if (navigator.clipboard) {
+    navigator.clipboard.writeText(urlCatalogoPublico.value)
+    toast.success('Link do Catálogo Online copiado! Cole na Bio do Instagram ou envie no WhatsApp.')
+  } else {
+    toast.info(urlCatalogoPublico.value)
+  }
+}
+
+const partilharCatalogoWhatsApp = () => {
+  const msg = `✨ Veja todos os nossos produtos disponíveis com preços atualizados em Kwanzas no nosso Catálogo Online:\n👉 ${urlCatalogoPublico.value}\n\nEscolha os seus artigos e envie o pedido diretamente pelo WhatsApp! 🛍️`
+  window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank')
+}
 
 const formatKz = (val) => {
   return Number(val || 0).toLocaleString('pt-AO') + ' Kz'
@@ -31,7 +63,7 @@ const abrirModalRedefinirSenha = (op) => {
 
 const confirmarRedefinicaoSenha = async () => {
   if (!novaSenhaInput.value || novaSenhaInput.value.trim().length < 4) {
-    alert('A palavra-passe deve ter pelo menos 4 caracteres.')
+    toast.warning('A palavra-passe deve ter pelo menos 4 caracteres.')
     return
   }
   try {
@@ -40,13 +72,13 @@ const confirmarRedefinicaoSenha = async () => {
       nova_senha: novaSenhaInput.value.trim()
     })
     if (res.data.erro) {
-      alert(res.data.erro)
+      toast.error(res.data.erro)
       return
     }
-    alert(res.data.mensagem)
+    toast.success(res.data.mensagem)
     isModalSenhaOpen.value = false
   } catch (err) {
-    alert(err.response?.data?.erro || 'Erro ao redefinir palavra-passe.')
+    toast.error(err.response?.data?.erro || 'Erro ao redefinir palavra-passe.')
   } finally {
     loadingSenha.value = false
   }
@@ -55,7 +87,7 @@ const confirmarRedefinicaoSenha = async () => {
 // Exportar Resumo do Dia
 const exportarResumoDia = () => {
   if (!props.resumoDono?.vendas_recentes?.length) {
-    alert('Ainda não existem vendas registadas hoje para exportar.')
+    toast.warning('Ainda não existem vendas registadas neste período para exportar.')
     return
   }
 
@@ -143,7 +175,25 @@ const exportarResumoDia = () => {
         class="px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shrink-0 active:scale-95"
         :class="subAba === 'resumo' ? 'bg-emerald-500 text-slate-950 shadow-md font-black' : 'text-slate-400 hover:text-white bg-slate-900 border border-slate-800'"
       >
-        <span>📊</span> Resumo & Auditoria
+        <span>📊</span> Resumo & Gráficos
+      </button>
+
+      <button 
+        type="button"
+        @click="subAba = 'fiado'"
+        class="px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shrink-0 active:scale-95"
+        :class="subAba === 'fiado' ? 'bg-amber-500 text-slate-950 shadow-md font-black' : 'text-amber-400 hover:text-amber-300 bg-slate-900 border border-amber-500/20'"
+      >
+        <span>📒</span> Fiado, Entregas & Despesas
+      </button>
+
+      <button 
+        type="button"
+        @click="subAba = 'catalogo'"
+        class="px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shrink-0 active:scale-95"
+        :class="subAba === 'catalogo' ? 'bg-teal-500 text-slate-950 shadow-md font-black' : 'text-teal-400 hover:text-teal-300 bg-slate-900 border border-teal-500/20'"
+      >
+        <span>🛍️</span> Catálogo Online (Bio)
       </button>
 
       <button 
@@ -161,13 +211,37 @@ const exportarResumoDia = () => {
         class="px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shrink-0 active:scale-95"
         :class="subAba === 'instagram' ? 'bg-gradient-to-r from-purple-600 via-pink-600 to-amber-600 text-white shadow-lg shadow-pink-600/20 font-black' : 'text-pink-400 hover:text-pink-300 bg-slate-900 border border-pink-500/20'"
       >
-        <span>📸</span> Instagram & Vendas Online
-        <span class="px-1.5 py-0.2 text-[9px] rounded-full uppercase tracking-wider font-black bg-pink-500/20 text-pink-300 border border-pink-500/30">Novo</span>
+        <span>📸</span> Instagram Bot
       </button>
     </div>
 
     <!-- ABA 1: RESUMO DO DIA E AUDITORIA -->
     <div v-show="subAba === 'resumo'" class="space-y-6">
+
+    <!-- Filtro de Período Financeiro -->
+    <div class="flex flex-wrap items-center justify-between gap-3 bg-slate-900/70 border border-slate-800 p-3 rounded-2xl">
+      <div class="text-xs font-bold text-slate-400 flex items-center gap-2">
+        <span>📅</span> Período do Relatório:
+      </div>
+      <div class="flex items-center gap-1.5 flex-wrap">
+        <button
+          v-for="p in [
+            { id: 'hoje', lbl: 'Hoje' },
+            { id: 'ontem', lbl: 'Ontem' },
+            { id: '7dias', lbl: 'Últimos 7 dias' },
+            { id: '30dias', lbl: '30 dias' },
+            { id: 'mes', lbl: 'Este Mês' }
+          ]"
+          :key="p.id"
+          type="button"
+          @click="emit('mudar-periodo', p.id)"
+          class="px-3 py-1.5 rounded-xl text-[11px] font-bold transition-all"
+          :class="periodoAtivo === p.id ? 'bg-emerald-500 text-slate-950 font-black shadow-sm' : 'bg-slate-950 text-slate-400 hover:text-white border border-slate-800'"
+        >
+          {{ p.lbl }}
+        </button>
+      </div>
+    </div>
 
     <!-- Cards de Métricas Principais (4 Colunas) -->
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -534,8 +608,148 @@ const exportarResumoDia = () => {
       </div>
 
     </div>
+    <!-- Gráfico de Evolução de Faturação + Indicadores Extras (Lucro Líquido, Fiado, Stock Parado) -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <!-- Gráfico de Barras Diárias (8 cols) -->
+      <div class="lg:col-span-8 bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg">
+        <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+          <div>
+            <h3 class="font-black text-sm text-white flex items-center gap-2">
+              <span>📈</span> Evolução Diária de Faturação
+            </h3>
+            <p class="text-[11px] text-slate-400">Comparativo diário de vendas concluídas na loja</p>
+          </div>
+          <div class="text-right">
+            <span class="text-[10px] text-slate-400 uppercase font-bold block">Lucro Líquido (após Despesas Fixas)</span>
+            <span class="text-sm font-black" :class="(resumoDono?.lucro_liquido || 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'">
+              {{ formatKz(resumoDono?.lucro_liquido) }}
+            </span>
+          </div>
+        </div>
+
+        <div class="mt-5 h-44 flex items-end gap-2 px-1">
+          <div
+            v-for="dia in (resumoDono?.serie_diaria || [])"
+            :key="dia.data"
+            class="flex-1 flex flex-col items-center gap-1.5 h-full justify-end group"
+          >
+            <span class="text-[9px] font-bold text-emerald-400 opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap">
+              {{ formatKz(dia.total) }}
+            </span>
+            <div class="w-full bg-slate-950 rounded-t-lg overflow-hidden flex items-end h-32 border border-slate-800/60">
+              <div
+                class="w-full bg-gradient-to-t from-emerald-600 to-emerald-400 rounded-t-md transition-all duration-500"
+                :style="{ height: Math.max(4, Math.round((dia.total / maxSerieGrafico) * 100)) + '%' }"
+                :title="`${dia.data}: ${formatKz(dia.total)} (${dia.vendas} vendas)`"
+              ></div>
+            </div>
+            <span class="text-[10px] font-bold text-slate-500">{{ dia.data }}</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Resumo Financeiro Extra & Stock Parado (4 cols) -->
+      <div class="lg:col-span-4 bg-slate-900 border border-slate-800 rounded-2xl p-5 shadow-lg space-y-3">
+        <h3 class="font-black text-sm text-white pb-2 border-b border-slate-800 flex items-center gap-2">
+          <span>💡</span> Saúde Financeira & Alertas
+        </h3>
+
+        <div class="grid grid-cols-2 gap-2.5 text-xs">
+          <div class="bg-slate-950 p-3 rounded-xl border border-slate-800">
+            <span class="text-[10px] text-slate-400 block">Despesas Fixas</span>
+            <strong class="text-rose-400 font-black">-{{ formatKz(resumoDono?.total_despesas_fixas) }}</strong>
+          </div>
+          <div class="bg-slate-950 p-3 rounded-xl border border-slate-800">
+            <span class="text-[10px] text-slate-400 block">Fiado em Aberto</span>
+            <strong class="text-amber-400 font-black">{{ formatKz(resumoDono?.total_fiado_aberto) }}</strong>
+          </div>
+        </div>
+
+        <div class="bg-slate-950 p-3 rounded-xl border border-slate-800 space-y-1.5">
+          <div class="text-[10px] font-black uppercase text-slate-400">Vendas por Canal</div>
+          <div class="flex justify-between text-[11px]">
+            <span class="text-slate-300">🏪 Balcão Físico</span>
+            <strong class="text-white">{{ formatKz(resumoDono?.canais_venda?.BALCAO) }}</strong>
+          </div>
+          <div class="flex justify-between text-[11px]">
+            <span class="text-pink-300">📸 Instagram / 💬 Zap</span>
+            <strong class="text-pink-400">{{ formatKz((resumoDono?.canais_venda?.INSTAGRAM || 0) + (resumoDono?.canais_venda?.WHATSAPP || 0)) }}</strong>
+          </div>
+        </div>
+
+        <div v-if="resumoDono?.produtos_parados?.length" class="bg-amber-500/5 border border-amber-500/20 rounded-xl p-3 space-y-1.5">
+          <div class="text-[10px] font-black uppercase text-amber-400">⏳ Stock Parado (+30 dias sem venda)</div>
+          <div v-for="pp in resumoDono.produtos_parados.slice(0, 3)" :key="pp.id" class="flex justify-between text-[11px]">
+            <span class="text-slate-300 truncate pr-2">{{ pp.nome }} ({{ pp.stock_atual }} un)</span>
+            <span class="text-amber-400 font-bold shrink-0">{{ formatKz(pp.capital_empatado) }}</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
     </div>
     <!-- FIM DA ABA 1: RESUMO DO DIA E AUDITORIA -->
+
+    <!-- ABA 1.5: FIADO, ENTREGAS & DESPESAS FIXAS -->
+    <div v-show="subAba === 'fiado'">
+      <FiadoDespesasView
+        :empresaNome="resumoDono?.empresa"
+        @atualizar-resumo="emit('atualizar')"
+      />
+    </div>
+
+    <!-- ABA 1.8: CATÁLOGO ONLINE PÚBLICO (LINK NA BIO) -->
+    <div v-show="subAba === 'catalogo'" class="space-y-5">
+      <div class="bg-gradient-to-r from-teal-950/60 via-emerald-950/50 to-slate-900 border border-emerald-500/30 rounded-3xl p-6 shadow-xl space-y-4">
+        <div class="flex items-center gap-3">
+          <div class="w-12 h-12 rounded-2xl bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-2xl">
+            🛍️
+          </div>
+          <div>
+            <h3 class="text-base font-black text-white">Catálogo Online da Tua Loja (Link na Bio)</h3>
+            <p class="text-xs text-slate-300">
+              Partilha este link na Bio do Instagram e no estado do WhatsApp. As clientes veem as fotos, preços em Kwanzas e stock real do balcão e enviam o pedido já pronto no teu WhatsApp!
+            </p>
+          </div>
+        </div>
+
+        <div class="bg-slate-950 border border-slate-800 rounded-2xl p-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+          <input
+            type="text"
+            readonly
+            :value="urlCatalogoPublico"
+            class="flex-1 bg-transparent text-xs font-mono text-emerald-400 font-bold focus:outline-none select-all"
+          />
+          <div class="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              @click="copiarLinkCatalogo"
+              class="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 text-white font-bold rounded-xl text-xs transition-all active:scale-95"
+            >
+              📋 Copiar Link
+            </button>
+            <a
+              :href="urlCatalogoPublico"
+              target="_blank"
+              class="px-4 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black rounded-xl text-xs transition-all active:scale-95"
+            >
+              🔗 Abrir Montra
+            </a>
+            <button
+              type="button"
+              @click="partilharCatalogoWhatsApp"
+              class="px-4 py-2.5 bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-slate-950 border border-emerald-500/30 font-bold rounded-xl text-xs transition-all active:scale-95"
+            >
+              💬 Partilhar
+            </button>
+          </div>
+        </div>
+
+        <div class="text-[11px] text-slate-400">
+          💡 <strong>Dica:</strong> Adicione fotos aos seus produtos no Balcão (botão <strong>✏️ Editar</strong> ou <strong>➕ Novo Produto</strong>) para deixar a sua montra irresistível!
+        </div>
+      </div>
+    </div>
 
     <!-- ABA 2: EQUIPA & CAIXAS DA LOJA -->
     <div v-show="subAba === 'equipa'" class="space-y-6">

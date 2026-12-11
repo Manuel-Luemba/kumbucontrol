@@ -1,5 +1,6 @@
 from django.db import models
 from django.contrib.auth.models import User
+from django.utils.text import slugify
 
 class Empresa(models.Model):
     PLANO_CHOICES = [
@@ -10,11 +11,15 @@ class Empresa(models.Model):
     ]
 
     nome = models.CharField(max_length=150, verbose_name="Nome da Loja")
+    slug = models.SlugField(max_length=160, blank=True, null=True, db_index=True, verbose_name="Link do Catálogo Online (ex: jacishop)")
     telefone_dono = models.CharField(max_length=30, verbose_name="WhatsApp do Dono (com código +244)")
     endereco = models.CharField(max_length=255, blank=True, null=True, verbose_name="Endereço / Bairro")
     notificacoes_whatsapp_ativas = models.BooleanField(default=True, verbose_name="Notificações WhatsApp Ativas")
+    catalogo_publico_ativo = models.BooleanField(default=True, verbose_name="Catálogo Online (Link na Bio) Ativo")
     
     plano = models.CharField(max_length=20, choices=PLANO_CHOICES, default='TESTE', verbose_name="Plano da Loja")
+    valor_mensalidade = models.DecimalField(max_digits=12, decimal_places=2, default=15000.00, verbose_name="Mensalidade SaaS (Kz)")
+    data_proxima_renovacao = models.DateField(null=True, blank=True, verbose_name="Próxima Data de Renovação")
     dias_teste = models.PositiveIntegerField(default=14, verbose_name="Duração do Período de Teste (em dias)")
     data_expiracao_teste = models.DateField(null=True, blank=True, verbose_name="Data de Expiração do Teste")
     max_usuarios = models.PositiveIntegerField(default=2, verbose_name="Limite de Utilizadores / Caixas")
@@ -62,9 +67,37 @@ class Empresa(models.Model):
         from django.utils import timezone
         return timezone.now().date() > self.data_expiracao_teste
 
+    def save(self, *args, **kwargs):
+        if not self.slug and self.nome:
+            base_slug = slugify(self.nome)[:140] or "loja"
+            slug_candidato = base_slug
+            contador = 2
+            while Empresa.objects.filter(slug=slug_candidato).exclude(pk=self.pk).exists():
+                slug_candidato = f"{base_slug}-{contador}"
+                contador += 1
+            self.slug = slug_candidato
+        super().save(*args, **kwargs)
+
     def __str__(self):
         status = "Ativa" if self.ativo else "Bloqueada"
         return f"{self.nome} ({status} - Plano {self.get_plano_display()})"
+
+
+class PagamentoMensalidade(models.Model):
+    empresa = models.ForeignKey(Empresa, on_delete=models.CASCADE, related_name='pagamentos_saas')
+    valor = models.DecimalField(max_digits=12, decimal_places=2, verbose_name="Valor Recebido (Kz)")
+    dias_adicionados = models.PositiveIntegerField(default=30, verbose_name="Dias Renovados")
+    metodo = models.CharField(max_length=50, default="Multicaixa Express", verbose_name="Método de Pagamento")
+    observacao = models.CharField(max_length=255, blank=True, null=True)
+    data_pagamento = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Pagamento de Mensalidade SaaS"
+        verbose_name_plural = "Pagamentos de Mensalidades SaaS"
+        ordering = ['-data_pagamento']
+
+    def __str__(self):
+        return f"{self.empresa.nome} - {self.valor} Kz (+{self.dias_adicionados}d)"
 
 
 class PerfilUsuario(models.Model):

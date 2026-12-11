@@ -1,5 +1,6 @@
 <script setup>
 import { ref, watch } from 'vue'
+import { comprimirImagemParaBase64 } from '../utils/toast'
 
 const props = defineProps({
   isOpen: Boolean,
@@ -15,7 +16,18 @@ const precoVenda = ref(0)
 const precoCusto = ref(0)
 const stockMinimo = ref(5)
 const codigoBarras = ref('')
+const imagemUrl = ref('')
 const erro = ref('')
+
+const onSelecionarFoto = async (e) => {
+  const file = e.target.files?.[0]
+  if (!file) return
+  try {
+    imagemUrl.value = await comprimirImagemParaBase64(file)
+  } catch (err) {
+    erro.value = err.message
+  }
+}
 
 const formatKz = (val) => {
   return Number(val || 0).toLocaleString('pt-AO') + ' Kz'
@@ -28,6 +40,7 @@ watch(() => props.produto, (novo) => {
     precoCusto.value = novo.preco_custo || 0
     stockMinimo.value = novo.stock_minimo || 5
     codigoBarras.value = novo.codigo_barras || ''
+    imagemUrl.value = novo.imagem_url || ''
     erro.value = ''
   }
 }, { immediate: true })
@@ -48,7 +61,8 @@ const submeter = () => {
     preco_venda: Number(precoVenda.value),
     preco_custo: Number(precoCusto.value || 0),
     stock_minimo: Number(stockMinimo.value || 5),
-    codigo_barras: codigoBarras.value.trim() || null
+    codigo_barras: codigoBarras.value.trim() || null,
+    imagem_url: imagemUrl.value || ''
   })
 }
 </script>
@@ -150,6 +164,26 @@ const submeter = () => {
               placeholder="Ex: 560123456789"
               class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-white focus:outline-none focus:border-amber-500"
             />
+          </div>
+        </div>
+
+        <!-- Foto do Produto -->
+        <div class="bg-slate-950 border border-slate-800 rounded-2xl p-3 flex items-center gap-3">
+          <div class="w-14 h-14 rounded-xl bg-slate-900 border border-slate-800 overflow-hidden flex items-center justify-center shrink-0">
+            <img v-if="imagemUrl" :src="imagemUrl" alt="Foto" class="w-full h-full object-cover" />
+            <span v-else class="text-xl text-slate-600">📷</span>
+          </div>
+          <div class="flex-1 min-w-0">
+            <label class="block text-xs font-bold text-slate-400 mb-1">Foto do Artigo</label>
+            <div class="flex items-center gap-2">
+              <label class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg text-[11px] font-bold cursor-pointer transition-all">
+                Alterar Foto
+                <input type="file" accept="image/*" @change="onSelecionarFoto" class="hidden" />
+              </label>
+              <button v-if="imagemUrl" type="button" @click="imagemUrl = ''" class="text-[11px] text-rose-400 hover:underline font-semibold">
+                Remover
+              </button>
+            </div>
           </div>
         </div>
 

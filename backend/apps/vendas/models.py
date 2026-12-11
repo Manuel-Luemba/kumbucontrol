@@ -78,6 +78,29 @@ class Venda(models.Model):
     motivo_cancelamento = models.CharField(max_length=255, blank=True, null=True)
     cliente_nome = models.CharField(max_length=150, blank=True, null=True, verbose_name="Nome do Cliente (Opcional)")
     cliente_telefone = models.CharField(max_length=30, blank=True, null=True, verbose_name="WhatsApp do Cliente (Opcional)")
+
+    # Social Commerce & Delivery
+    CANAL_CHOICES = [
+        ('BALCAO', 'Balcão Físico'),
+        ('INSTAGRAM', 'Instagram Direct'),
+        ('WHATSAPP', 'WhatsApp'),
+        ('CATALOGO', 'Catálogo Online'),
+    ]
+    TIPO_ENTREGA_CHOICES = [
+        ('BALCAO', 'Levantamento na Loja'),
+        ('DELIVERY', 'Entrega / Motoqueiro'),
+    ]
+    ESTADO_ENTREGA_CHOICES = [
+        ('NAO_APLICAVEL', 'Não Aplicável'),
+        ('PENDENTE', 'Aguardando Motoqueiro'),
+        ('EM_ENTREGA', 'Em Entrega'),
+        ('ENTREGUE', 'Entregue'),
+    ]
+    canal_venda = models.CharField(max_length=20, choices=CANAL_CHOICES, default='BALCAO')
+    tipo_entrega = models.CharField(max_length=20, choices=TIPO_ENTREGA_CHOICES, default='BALCAO')
+    taxa_entrega = models.DecimalField(max_digits=12, decimal_places=2, default=0.00, verbose_name="Taxa de Entrega (Kz)")
+    endereco_entrega = models.CharField(max_length=255, blank=True, null=True, verbose_name="Bairro / Morada de Entrega")
+    estado_entrega = models.CharField(max_length=20, choices=ESTADO_ENTREGA_CHOICES, default='NAO_APLICAVEL')
     
     data_hora = models.DateTimeField(auto_now_add=True)
 
@@ -121,4 +144,66 @@ class SangriaCaixa(models.Model):
 
     def __str__(self):
         return f"Sangria #{self.id} - {self.valor} Kz ({self.motivo})"
+
+
+class ContaFiado(models.Model):
+    STATUS_CHOICES = [
+        ('ABERTO', 'Em Aberto / Pendente'),
+        ('PAGO', 'Liquidado / Pago'),
+        ('CANCELADO', 'Cancelado'),
+    ]
+
+    empresa = models.ForeignKey(Empresa, on_delete=models.CASCADE, related_name='contas_fiado')
+    operador = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True)
+    cliente_nome = models.CharField(max_length=150, verbose_name="Nome do Cliente")
+    cliente_telefone = models.CharField(max_length=30, blank=True, null=True, verbose_name="WhatsApp do Cliente")
+    descricao_itens = models.TextField(verbose_name="Artigos / Descrição da Reserva ou Dívida")
+    valor_total = models.DecimalField(max_digits=12, decimal_places=2, verbose_name="Valor Total (Kz)")
+    valor_pago = models.DecimalField(max_digits=12, decimal_places=2, default=0.00, verbose_name="Sinal / Valor Já Pago (Kz)")
+    data_limite = models.DateField(null=True, blank=True, verbose_name="Data Prevista de Pagamento")
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='ABERTO')
+    observacao = models.CharField(max_length=255, blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "Conta Fiado / Sinal"
+        verbose_name_plural = "Contas Fiado / Sinais"
+        ordering = ['-created_at']
+
+    @property
+    def valor_restante(self):
+        rest = self.valor_total - self.valor_pago
+        return rest if rest > 0 else 0
+
+    def __str__(self):
+        return f"{self.cliente_nome} - Resta {self.valor_restante} Kz ({self.status})"
+
+
+class DespesaFixa(models.Model):
+    CATEGORIA_CHOICES = [
+        ('RENDA', 'Renda / Aluguer'),
+        ('ENERGIA', 'Energia / Gerador / Combustível'),
+        ('AGUA', 'Água'),
+        ('INTERNET', 'Internet / Telefone'),
+        ('SALARIOS', 'Salários / Equipa'),
+        ('FORNECEDOR', 'Fornecedor / Transporte'),
+        ('OUTROS', 'Outras Despesas'),
+    ]
+
+    empresa = models.ForeignKey(Empresa, on_delete=models.CASCADE, related_name='despesas_fixas')
+    usuario = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True)
+    categoria = models.CharField(max_length=30, choices=CATEGORIA_CHOICES, default='OUTROS')
+    descricao = models.CharField(max_length=200, verbose_name="Descrição da Despesa")
+    valor = models.DecimalField(max_digits=12, decimal_places=2, verbose_name="Valor (Kz)")
+    data_despesa = models.DateField(verbose_name="Data da Despesa")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Despesa Fixa"
+        verbose_name_plural = "Despesas Fixas"
+        ordering = ['-data_despesa', '-created_at']
+
+    def __str__(self):
+        return f"{self.descricao} - {self.valor} Kz ({self.data_despesa})"
 

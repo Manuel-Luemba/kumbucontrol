@@ -12,9 +12,9 @@ from collections import defaultdict
 
 logger = logging.getLogger("kumbucontrol.api")
 
-from apps.empresas.models import Empresa, PerfilUsuario
+from apps.empresas.models import Empresa, PerfilUsuario, PagamentoMensalidade
 from apps.inventario.models import Categoria, Produto, MovimentoStock
-from apps.vendas.models import SessaoCaixa, Venda, ItemVenda, SangriaCaixa
+from apps.vendas.models import SessaoCaixa, Venda, ItemVenda, SangriaCaixa, ContaFiado, DespesaFixa
 from apps.notificacoes.whatsapp import notificar_fecho_cego, notificar_venda_cancelada, notificar_sangria, formatar_moeda
 from core.auth import AuthBearer, gerar_token_jwt
 
@@ -22,7 +22,7 @@ auth_bearer = AuthBearer()
 
 api = NinjaAPI(
     title="KumbuControl API",
-    version="2.1.0",
+    version="3.0.0",
     description="Sistema Multi-tenant de Controlo de Caixa, Anti-Roubo, Gestão de Stock e Social Commerce para Angola"
 )
 
@@ -30,7 +30,7 @@ api = NinjaAPI(
 def health_check(request):
     return {
         "status": "online",
-        "versao": "2.1.0",
+        "versao": "3.0.0",
         "servidor_tempo": timezone.now().isoformat()
     }
 
@@ -97,6 +97,7 @@ class ProdutoSchema(Schema):
     stock_atual: int
     stock_minimo: int
     codigo_barras: Optional[str] = None
+    imagem_url: Optional[str] = None
     categoria_id: Optional[int] = None
     categoria_nome: Optional[str] = None
 
@@ -107,6 +108,7 @@ class CriarProdutoSchema(Schema):
     stock_atual: int
     stock_minimo: Optional[int] = 5
     codigo_barras: Optional[str] = None
+    imagem_url: Optional[str] = None
     categoria_id: Optional[int] = None
 
 class AjustarStockSchema(Schema):
@@ -144,6 +146,7 @@ class EditarProdutoSchema(Schema):
     preco_custo: Optional[float] = None
     stock_minimo: Optional[int] = None
     codigo_barras: Optional[str] = None
+    imagem_url: Optional[str] = None
     categoria_id: Optional[int] = None
     ativo: Optional[bool] = None
 
@@ -156,6 +159,10 @@ class CriarVendaSchema(Schema):
     troco: Optional[float] = 0.0
     cliente_nome: Optional[str] = None
     cliente_telefone: Optional[str] = None
+    canal_venda: Optional[str] = "BALCAO"
+    tipo_entrega: Optional[str] = "BALCAO"
+    taxa_entrega: Optional[float] = 0.0
+    endereco_entrega: Optional[str] = None
 
 class CancelarVendaSchema(Schema):
     motivo: str
@@ -174,6 +181,11 @@ class VendaOut(Schema):
     motivo_cancelamento: Optional[str] = None
     cliente_nome: Optional[str] = None
     cliente_telefone: Optional[str] = None
+    canal_venda: str = "BALCAO"
+    tipo_entrega: str = "BALCAO"
+    taxa_entrega: float = 0.0
+    endereco_entrega: Optional[str] = None
+    estado_entrega: str = "NAO_APLICAVEL"
     data_hora: str
     itens: List[ItemVendaOut]
 
@@ -242,6 +254,11 @@ def serializar_venda(v: Venda) -> dict:
         "motivo_cancelamento": v.motivo_cancelamento,
         "cliente_nome": v.cliente_nome,
         "cliente_telefone": v.cliente_telefone,
+        "canal_venda": getattr(v, 'canal_venda', 'BALCAO') or 'BALCAO',
+        "tipo_entrega": getattr(v, 'tipo_entrega', 'BALCAO') or 'BALCAO',
+        "taxa_entrega": float(getattr(v, 'taxa_entrega', 0) or 0),
+        "endereco_entrega": getattr(v, 'endereco_entrega', None),
+        "estado_entrega": getattr(v, 'estado_entrega', 'NAO_APLICAVEL') or 'NAO_APLICAVEL',
         "data_hora": v.data_hora.strftime("%d/%m/%Y %H:%M:%S"),
         "itens": [
             {
@@ -273,13 +290,28 @@ def login(request, data: LoginSchema):
     
     perfil = PerfilUsuario.objects.filter(user=user).select_related('empresa').first()
     
-    # Se for utilizador normal, validar empresa
-    if perfil and not perfil.empresa.ativo:
-        return api.create_response(
-            request, 
-            {"erro": f"A conta da loja '{perfil.empresa.nome}' está temporariamente suspensa. Contacte o suporte KumbuControl."}, 
-            status=403
-        )
+    # Se for utilizador normal, validar empresa (suspensão ou teste expirado)
+    if perfil and not user.is_superuser:
+        if not perfil.empresa.ativo:
+            return api.create_response(
+                request, 
+                {
+                    "erro": f"A conta da loja '{perfil.empresa.nome}' está temporariamente suspensa. Contacte o suporte KumbuControl para reativar.",
+                    "codigo": "CONTA_SUSPENSA",
+                    "empresa_nome": perfil.empresa.nome
+                }, 
+                status=403
+            )
+        if perfil.empresa.teste_expirado:
+            return api.create_response(
+                request,
+                {
+                    "erro": f"O período de teste gratuito da loja '{perfil.empresa.nome}' expirou em {perfil.empresa.data_expiracao_teste.strftime('%d/%m/%Y')}. Renove o seu plano para continuar a vender.",
+                    "codigo": "CONTA_EXPIRADA",
+                    "empresa_nome": perfil.empresa.nome
+                },
+                status=403
+            )
     
     token = gerar_token_jwt(user)
     
@@ -467,6 +499,7 @@ def listar_produtos(request):
             "stock_atual": p.stock_atual,
             "stock_minimo": p.stock_minimo,
             "codigo_barras": p.codigo_barras,
+            "imagem_url": p.imagem_url,
             "categoria_id": p.categoria_id,
             "categoria_nome": p.categoria.nome if p.categoria else "Geral"
         }
@@ -489,7 +522,8 @@ def criar_produto(request, data: CriarProdutoSchema):
             preco_custo=Decimal(str(data.preco_custo or 0)),
             stock_atual=data.stock_atual,
             stock_minimo=data.stock_minimo or 5,
-            codigo_barras=data.codigo_barras.strip() if data.codigo_barras else None
+            codigo_barras=data.codigo_barras.strip() if data.codigo_barras else None,
+            imagem_url=data.imagem_url.strip() if data.imagem_url else None
         )
 
         if data.stock_atual > 0:
@@ -558,6 +592,8 @@ def editar_produto(request, produto_id: int, data: EditarProdutoSchema):
         produto.stock_minimo = data.stock_minimo
     if data.codigo_barras is not None:
         produto.codigo_barras = data.codigo_barras.strip() or None
+    if data.imagem_url is not None:
+        produto.imagem_url = data.imagem_url.strip() or None
     if data.categoria_id is not None:
         cat = Categoria.objects.filter(id=data.categoria_id, empresa=empresa).first()
         produto.categoria = cat
@@ -811,7 +847,13 @@ def realizar_venda(request, data: CriarVendaSchema):
                 "subtotal": subtotal
             })
 
-        # 2. Criar a Venda com Suporte a Pagamento Misto e Troco
+        # 2. Somar taxa de entrega se for Delivery
+        tipo_entrega_val = (data.tipo_entrega or "BALCAO").upper()
+        taxa_entrega_val = Decimal(str(data.taxa_entrega or 0)) if tipo_entrega_val == "DELIVERY" else Decimal('0.00')
+        if taxa_entrega_val > 0:
+            total_venda += taxa_entrega_val
+
+        # 3. Criar a Venda com Suporte a Pagamento Misto e Troco
         v_dinheiro = Decimal(str(data.valor_dinheiro or 0))
         v_tpa = Decimal(str(data.valor_tpa or 0))
         v_entregue = Decimal(str(data.valor_entregue or 0))
@@ -850,6 +892,11 @@ def realizar_venda(request, data: CriarVendaSchema):
             troco=v_troco,
             cliente_nome=data.cliente_nome,
             cliente_telefone=data.cliente_telefone,
+            canal_venda=(data.canal_venda or "BALCAO").upper(),
+            tipo_entrega=tipo_entrega_val,
+            taxa_entrega=taxa_entrega_val,
+            endereco_entrega=(data.endereco_entrega or "").strip() or None,
+            estado_entrega="PENDENTE" if tipo_entrega_val == "DELIVERY" else "NAO_APLICAVEL",
             status='CONCLUIDA'
         )
 
@@ -931,7 +978,7 @@ def cancelar_venda(request, venda_id: int, data: CancelarVendaSchema):
 # -------------------------------------------------------------
 
 @api.get("/dashboard/resumo", auth=auth_bearer, tags=["Dashboard"])
-def obter_resumo_dono(request):
+def obter_resumo_dono(request, periodo: str = "hoje"):
     empresa, user = get_empresa_and_user_from_request(request)
     
     # Apenas Donos ou SuperAdmin podem ver lucros e resumos financeiros
@@ -939,15 +986,46 @@ def obter_resumo_dono(request):
     if perfil and perfil.cargo == 'OPERADOR' and not user.is_superuser:
         return api.create_response(request, {"erro": "Acesso restrito ao Dono da loja."}, status=403)
 
-    hoje = timezone.now().date()
+    # Garantir que a empresa tenha slug gerado para o Catálogo Online
+    if not empresa.slug:
+        empresa.save()
 
-    vendas_hoje = Venda.objects.filter(empresa=empresa, data_hora__date=hoje).prefetch_related("itens__produto").order_by("-data_hora")
-    vendas_concluidas = [v for v in vendas_hoje if v.status == 'CONCLUIDA']
+    hoje = timezone.now().date()
+    periodo_clean = (periodo or "hoje").lower()
+    if periodo_clean == "ontem":
+        data_inicio = hoje - timedelta(days=1)
+        data_fim = hoje - timedelta(days=1)
+        dias_grafico = 7
+    elif periodo_clean == "7dias":
+        data_inicio = hoje - timedelta(days=6)
+        data_fim = hoje
+        dias_grafico = 7
+    elif periodo_clean == "30dias":
+        data_inicio = hoje - timedelta(days=29)
+        data_fim = hoje
+        dias_grafico = 14
+    elif periodo_clean == "mes":
+        data_inicio = hoje.replace(day=1)
+        data_fim = hoje
+        dias_grafico = min(14, max(7, hoje.day))
+    else:
+        periodo_clean = "hoje"
+        data_inicio = hoje
+        data_fim = hoje
+        dias_grafico = 7
+
+    vendas_periodo = Venda.objects.filter(
+        empresa=empresa,
+        data_hora__date__gte=data_inicio,
+        data_hora__date__lte=data_fim
+    ).prefetch_related("itens__produto").order_by("-data_hora")
+    vendas_concluidas = [v for v in vendas_periodo if v.status == 'CONCLUIDA']
 
     total_faturado_hoje = sum(v.total for v in vendas_concluidas)
 
-    # Discriminação por forma de pagamento considerando vendas mistas
+    # Discriminação por forma de pagamento e canal de venda
     formas_resumo = {"DINHEIRO": 0.0, "TPA": 0.0, "EXPRESS": 0.0, "TRANSFERENCIA": 0.0, "MISTO": 0.0}
+    canais_resumo = {"BALCAO": 0.0, "INSTAGRAM": 0.0, "WHATSAPP": 0.0, "CATALOGO": 0.0}
     for v in vendas_concluidas:
         fp = v.forma_pagamento
         if fp == 'MISTO':
@@ -958,6 +1036,9 @@ def obter_resumo_dono(request):
             formas_resumo[fp] += float(v.total)
         else:
             formas_resumo[fp] = float(v.total)
+        
+        canal = getattr(v, 'canal_venda', 'BALCAO') or 'BALCAO'
+        canais_resumo[canal] = canais_resumo.get(canal, 0.0) + float(v.total)
 
     # Calcular lucro bruto estimado e agrupar "O QUE SE VENDEU"
     lucro_estimado = Decimal('0.00')
@@ -965,7 +1046,8 @@ def obter_resumo_dono(request):
 
     for v in vendas_concluidas:
         for it in v.itens.all():
-            lucro_estimado += (it.preco_unitario - it.produto.preco_custo) * it.quantidade
+            custo_unit = it.produto.preco_custo if it.produto else Decimal('0.00')
+            lucro_estimado += (it.preco_unitario - custo_unit) * it.quantidade
             dados = itens_vendidos_dict[it.nome_produto]
             dados["nome"] = it.nome_produto
             dados["quantidade"] += it.quantidade
@@ -975,8 +1057,64 @@ def obter_resumo_dono(request):
 
     produtos_mais_vendidos = sorted(itens_vendidos_dict.values(), key=lambda x: x["quantidade"], reverse=True)
 
-    sangrias_hoje = SangriaCaixa.objects.filter(empresa=empresa, data_hora__date=hoje)
-    total_sangrias_hoje = sum(s.valor for s in sangrias_hoje)
+    sangrias_periodo = SangriaCaixa.objects.filter(
+        empresa=empresa,
+        data_hora__date__gte=data_inicio,
+        data_hora__date__lte=data_fim
+    )
+    total_sangrias_hoje = sum(s.valor for s in sangrias_periodo)
+
+    despesas_periodo = DespesaFixa.objects.filter(
+        empresa=empresa,
+        data_despesa__gte=data_inicio,
+        data_despesa__lte=data_fim
+    )
+    total_despesas_fixas = sum(d.valor for d in despesas_periodo)
+    lucro_liquido = lucro_estimado - total_despesas_fixas
+
+    # Fiados em aberto
+    fiados_abertos = ContaFiado.objects.filter(empresa=empresa, status='ABERTO')
+    total_fiado_aberto = sum(f.valor_restante for f in fiados_abertos)
+
+    # Série diária para o gráfico de barras
+    inicio_graf = hoje - timedelta(days=dias_grafico - 1)
+    vendas_graf = Venda.objects.filter(
+        empresa=empresa,
+        status='CONCLUIDA',
+        data_hora__date__gte=inicio_graf,
+        data_hora__date__lte=hoje
+    ).prefetch_related("itens__produto")
+
+    mapa_dias = {}
+    for i in range(dias_grafico):
+        dia = inicio_graf + timedelta(days=i)
+        mapa_dias[dia] = {"data": dia.strftime("%d/%m"), "total": 0.0, "lucro": 0.0, "vendas": 0}
+
+    for v in vendas_graf:
+        d = v.data_hora.date()
+        if d in mapa_dias:
+            mapa_dias[d]["total"] += float(v.total)
+            mapa_dias[d]["vendas"] += 1
+            for it in v.itens.all():
+                custo_u = it.produto.preco_custo if it.produto else Decimal('0.00')
+                mapa_dias[d]["lucro"] += float((it.preco_unitario - custo_u) * it.quantidade)
+
+    serie_diaria = list(mapa_dias.values())
+
+    # Produtos com stock parado (sem vendas nos últimos 30 dias e stock > 0)
+    ha_30_dias = hoje - timedelta(days=30)
+    ids_vendidos_30d = set(
+        ItemVenda.objects.filter(
+            venda__empresa=empresa,
+            venda__status='CONCLUIDA',
+            venda__data_hora__date__gte=ha_30_dias
+        ).values_list('produto_id', flat=True)
+    )
+    produtos_parados = Produto.objects.filter(
+        empresa=empresa,
+        ativo=True,
+        stock_atual__gt=0
+    ).exclude(id__in=ids_vendidos_30d).select_related("categoria")[:8]
 
     produtos_criticos = Produto.objects.filter(
         empresa=empresa,
@@ -989,19 +1127,44 @@ def obter_resumo_dono(request):
         status='FECHADO'
     ).order_by("-data_fecho")[:8]
 
+    entregas_pendentes = Venda.objects.filter(
+        empresa=empresa,
+        status='CONCLUIDA',
+        tipo_entrega='DELIVERY'
+    ).exclude(estado_entrega='ENTREGUE').count()
+
     return {
         "empresa": empresa.nome,
+        "empresa_slug": empresa.slug,
+        "catalogo_publico_ativo": bool(empresa.catalogo_publico_ativo),
         "telefone_dono": empresa.telefone_dono,
         "plano": empresa.get_plano_display(),
+        "periodo": periodo_clean,
         "max_usuarios": empresa.max_usuarios,
         "total_usuarios": empresa.usuarios.count(),
         "total_faturado_hoje": float(total_faturado_hoje),
         "total_vendas_hoje": len(vendas_concluidas),
-        "total_vendas_canceladas_hoje": len([v for v in vendas_hoje if v.status == 'CANCELADA']),
+        "total_vendas_canceladas_hoje": len([v for v in vendas_periodo if v.status == 'CANCELADA']),
         "lucro_estimado_hoje": float(lucro_estimado),
+        "total_despesas_fixas": float(total_despesas_fixas),
+        "lucro_liquido": float(lucro_liquido),
+        "total_fiado_aberto": float(total_fiado_aberto),
+        "entregas_pendentes": entregas_pendentes,
         "total_sangrias_hoje": float(total_sangrias_hoje),
         "formas_pagamento_hoje": formas_resumo,
+        "canais_venda": canais_resumo,
+        "serie_diaria": serie_diaria,
         "produtos_mais_vendidos_hoje": produtos_mais_vendidos,
+        "produtos_parados": [
+            {
+                "id": p.id,
+                "nome": p.nome,
+                "stock_atual": p.stock_atual,
+                "capital_empatado": float(p.preco_custo * p.stock_atual),
+                "categoria_nome": p.categoria.nome if p.categoria else "Geral"
+            }
+            for p in produtos_parados
+        ],
         "produtos_criticos": [
             {
                 "id": p.id,
@@ -1012,7 +1175,7 @@ def obter_resumo_dono(request):
             }
             for p in produtos_criticos
         ],
-        "vendas_recentes": [serializar_venda(v) for v in vendas_hoje[:15]],
+        "vendas_recentes": [serializar_venda(v) for v in vendas_periodo[:20]],
         "ultimas_quebras_caixa": [
             {
                 "sessao_id": f.id,
@@ -1067,17 +1230,24 @@ def listar_empresas_saas(request):
     resultado = []
     
     for emp in empresas:
+        if not emp.slug:
+            emp.save()
         dono_perfil = emp.usuarios.filter(cargo='DONO').select_related('user').first()
         vendas_concluidas = emp.vendas.filter(status='CONCLUIDA')
         faturado_total = sum(v.total for v in vendas_concluidas)
+        total_pago_saas = sum(p.valor for p in emp.pagamentos_saas.all())
         
         resultado.append({
             "id": emp.id,
             "nome": emp.nome,
+            "slug": emp.slug,
             "telefone_dono": emp.telefone_dono,
             "endereco": emp.endereco or "",
             "plano": emp.plano,
             "plano_display": emp.get_plano_display(),
+            "valor_mensalidade": float(emp.valor_mensalidade or 15000),
+            "data_proxima_renovacao": emp.data_proxima_renovacao.strftime("%d/%m/%Y") if emp.data_proxima_renovacao else None,
+            "total_pago_saas": float(total_pago_saas),
             "dias_teste": emp.dias_teste,
             "data_expiracao_teste": emp.data_expiracao_teste.strftime("%d/%m/%Y") if emp.data_expiracao_teste else None,
             "dias_restantes_teste": emp.dias_restantes_teste,
@@ -1449,3 +1619,321 @@ def meta_webhook_receiver(request):
     except Exception as e:
         logger.error(f"Erro no webhook do Instagram: {e}", exc_info=True)
         return {"status": "error", "detalhe": str(e)}
+
+
+# -------------------------------------------------------------
+# ROTAS: CATÁLOGO ONLINE PÚBLICO (LINK NA BIO - SEM AUTH)
+# -------------------------------------------------------------
+
+@api.get("/catalogo/{slug}", tags=["Catálogo Público"])
+def obter_catalogo_publico(request, slug: str):
+    """Montra online pública da loja para partilhar na Bio do Instagram / WhatsApp"""
+    slug_clean = (slug or "").strip().lower()
+    empresa = Empresa.objects.filter(slug__iexact=slug_clean, ativo=True).first()
+    if not empresa and slug_clean.isdigit():
+        empresa = Empresa.objects.filter(id=int(slug_clean), ativo=True).first()
+    if not empresa:
+        return api.create_response(request, {"erro": "Loja não encontrada ou temporariamente indisponível."}, status=404)
+    if not empresa.catalogo_publico_ativo:
+        return api.create_response(request, {"erro": "O catálogo online desta loja está pausado no momento."}, status=403)
+
+    produtos = Produto.objects.filter(empresa=empresa, ativo=True).select_related("categoria").order_by("-stock_atual", "nome")
+    categorias = sorted(list(set(p.categoria.nome if p.categoria else "Geral" for p in produtos)))
+
+    return {
+        "loja": {
+            "id": empresa.id,
+            "nome": empresa.nome,
+            "slug": empresa.slug,
+            "telefone_whatsapp": empresa.telefone_dono,
+            "endereco": empresa.endereco or "Luanda, Angola",
+            "instagram_username": empresa.instagram_username or "",
+            "saudacao": empresa.instagram_saudacao or f"Bem-vindo(a) ao catálogo oficial da {empresa.nome}!",
+            "instrucoes_pagamento": empresa.instagram_instrucoes_pagamento or "Aceitamos Multicaixa Express, Transferência e pagamento na entrega."
+        },
+        "categorias": categorias,
+        "produtos": [
+            {
+                "id": p.id,
+                "nome": p.nome,
+                "preco_venda": float(p.preco_venda),
+                "stock_atual": p.stock_atual,
+                "disponivel": p.stock_atual > 0,
+                "imagem_url": p.imagem_url,
+                "categoria_nome": p.categoria.nome if p.categoria else "Geral"
+            }
+            for p in produtos
+        ]
+    }
+
+
+# -------------------------------------------------------------
+# ROTAS: FIADO, SINAIS & RESERVAS (CONTA CORRENTE CLIENTES)
+# -------------------------------------------------------------
+
+class CriarFiadoSchema(Schema):
+    cliente_nome: str
+    cliente_telefone: Optional[str] = ""
+    descricao_itens: str
+    valor_total: float
+    valor_pago: Optional[float] = 0.0
+    data_limite: Optional[str] = None  # YYYY-MM-DD
+    observacao: Optional[str] = ""
+
+class PagarFiadoSchema(Schema):
+    valor_recebido: float
+
+@api.get("/fiados", auth=auth_bearer, tags=["Fiado / Sinais"])
+def listar_fiados(request, status: Optional[str] = None):
+    empresa, _ = get_empresa_and_user_from_request(request)
+    qs = ContaFiado.objects.filter(empresa=empresa).select_related("operador")
+    if status and status.upper() in ["ABERTO", "PAGO", "CANCELADO"]:
+        qs = qs.filter(status=status.upper())
+
+    return [
+        {
+            "id": f.id,
+            "cliente_nome": f.cliente_nome,
+            "cliente_telefone": f.cliente_telefone or "",
+            "descricao_itens": f.descricao_itens,
+            "valor_total": float(f.valor_total),
+            "valor_pago": float(f.valor_pago),
+            "valor_restante": float(f.valor_restante),
+            "data_limite": f.data_limite.strftime("%d/%m/%Y") if f.data_limite else None,
+            "status": f.status,
+            "observacao": f.observacao or "",
+            "operador": f.operador.username if f.operador else "Sistema",
+            "created_at": f.created_at.strftime("%d/%m/%Y %H:%M")
+        }
+        for f in qs[:100]
+    ]
+
+@api.post("/fiados", auth=auth_bearer, tags=["Fiado / Sinais"])
+def criar_fiado(request, data: CriarFiadoSchema):
+    empresa, user = get_empresa_and_user_from_request(request)
+    if not data.cliente_nome.strip() or not data.descricao_itens.strip():
+        return api.create_response(request, {"erro": "Informe o nome do cliente e a descrição dos artigos."}, status=400)
+    if data.valor_total <= 0:
+        return api.create_response(request, {"erro": "O valor total deve ser maior que 0 Kz."}, status=400)
+
+    v_total = Decimal(str(data.valor_total))
+    v_pago = Decimal(str(data.valor_pago or 0))
+    status_inicial = "PAGO" if v_pago >= v_total else "ABERTO"
+
+    data_lim = None
+    if data.data_limite:
+        from datetime import date
+        try:
+            data_lim = date.fromisoformat(data.data_limite)
+        except ValueError:
+            data_lim = None
+
+    fiado = ContaFiado.objects.create(
+        empresa=empresa,
+        operador=user,
+        cliente_nome=data.cliente_nome.strip(),
+        cliente_telefone=(data.cliente_telefone or "").strip(),
+        descricao_itens=data.descricao_itens.strip(),
+        valor_total=v_total,
+        valor_pago=min(v_pago, v_total),
+        data_limite=data_lim,
+        status=status_inicial,
+        observacao=(data.observacao or "").strip()
+    )
+    return {"sucesso": True, "id": fiado.id, "mensagem": f"Registo de '{fiado.cliente_nome}' salvo com sucesso!"}
+
+@api.post("/fiados/{fiado_id}/pagar", auth=auth_bearer, tags=["Fiado / Sinais"])
+def pagar_fiado(request, fiado_id: int, data: PagarFiadoSchema):
+    empresa, _ = get_empresa_and_user_from_request(request)
+    fiado = get_object_or_404(ContaFiado, id=fiado_id, empresa=empresa)
+    if data.valor_recebido <= 0:
+        return api.create_response(request, {"erro": "Informe um valor maior que 0 Kz."}, status=400)
+
+    fiado.valor_pago += Decimal(str(data.valor_recebido))
+    if fiado.valor_pago >= fiado.valor_total:
+        fiado.valor_pago = fiado.valor_total
+        fiado.status = "PAGO"
+    fiado.save()
+    return {
+        "sucesso": True,
+        "status": fiado.status,
+        "valor_restante": float(fiado.valor_restante),
+        "mensagem": f"Pagamento de {formatar_moeda(data.valor_recebido)} registado para {fiado.cliente_nome}!"
+    }
+
+@api.delete("/fiados/{fiado_id}", auth=auth_bearer, tags=["Fiado / Sinais"])
+def eliminar_fiado(request, fiado_id: int):
+    empresa, user = get_empresa_and_user_from_request(request)
+    perfil = getattr(request, 'auth_perfil', None)
+    if perfil and perfil.cargo != 'DONO' and not user.is_superuser:
+        return api.create_response(request, {"erro": "Apenas o Dono pode remover registos de fiado."}, status=403)
+    fiado = get_object_or_404(ContaFiado, id=fiado_id, empresa=empresa)
+    fiado.delete()
+    return {"sucesso": True, "mensagem": "Registo removido com sucesso."}
+
+
+# -------------------------------------------------------------
+# ROTAS: DESPESAS FIXAS DA LOJA (LUCRO LÍQUIDO REAL)
+# -------------------------------------------------------------
+
+class CriarDespesaSchema(Schema):
+    categoria: str = "OUTROS"
+    descricao: str
+    valor: float
+    data_despesa: Optional[str] = None  # YYYY-MM-DD
+
+@api.get("/despesas", auth=auth_bearer, tags=["Despesas Fixas"])
+def listar_despesas(request):
+    empresa, user = get_empresa_and_user_from_request(request)
+    perfil = getattr(request, 'auth_perfil', None)
+    if perfil and perfil.cargo == 'OPERADOR' and not user.is_superuser:
+        return api.create_response(request, {"erro": "Acesso restrito ao Dono da loja."}, status=403)
+
+    despesas = DespesaFixa.objects.filter(empresa=empresa)[:80]
+    return [
+        {
+            "id": d.id,
+            "categoria": d.categoria,
+            "categoria_display": d.get_categoria_display(),
+            "descricao": d.descricao,
+            "valor": float(d.valor),
+            "data_despesa": d.data_despesa.strftime("%d/%m/%Y"),
+            "data_iso": d.data_despesa.isoformat()
+        }
+        for d in despesas
+    ]
+
+@api.post("/despesas", auth=auth_bearer, tags=["Despesas Fixas"])
+def criar_despesa(request, data: CriarDespesaSchema):
+    empresa, user = get_empresa_and_user_from_request(request)
+    perfil = getattr(request, 'auth_perfil', None)
+    if perfil and perfil.cargo == 'OPERADOR' and not user.is_superuser:
+        return api.create_response(request, {"erro": "Apenas o Dono pode registar despesas fixas."}, status=403)
+    if not data.descricao.strip() or data.valor <= 0:
+        return api.create_response(request, {"erro": "Informe a descrição e um valor maior que 0 Kz."}, status=400)
+
+    from datetime import date
+    dt = timezone.now().date()
+    if data.data_despesa:
+        try:
+            dt = date.fromisoformat(data.data_despesa)
+        except ValueError:
+            pass
+
+    d = DespesaFixa.objects.create(
+        empresa=empresa,
+        usuario=user,
+        categoria=data.categoria or "OUTROS",
+        descricao=data.descricao.strip(),
+        valor=Decimal(str(data.valor)),
+        data_despesa=dt
+    )
+    return {"sucesso": True, "id": d.id, "mensagem": f"Despesa '{d.descricao}' de {formatar_moeda(d.valor)} registada!"}
+
+@api.delete("/despesas/{despesa_id}", auth=auth_bearer, tags=["Despesas Fixas"])
+def eliminar_despesa(request, despesa_id: int):
+    empresa, user = get_empresa_and_user_from_request(request)
+    perfil = getattr(request, 'auth_perfil', None)
+    if perfil and perfil.cargo == 'OPERADOR' and not user.is_superuser:
+        return api.create_response(request, {"erro": "Apenas o Dono pode eliminar despesas."}, status=403)
+    d = get_object_or_404(DespesaFixa, id=despesa_id, empresa=empresa)
+    d.delete()
+    return {"sucesso": True, "mensagem": "Despesa eliminada."}
+
+
+# -------------------------------------------------------------
+# ROTAS: GESTÃO DE ENTREGAS / DELIVERY (MOTOQUEIROS)
+# -------------------------------------------------------------
+
+class AtualizarEntregaSchema(Schema):
+    estado_entrega: str  # PENDENTE, EM_ENTREGA, ENTREGUE
+
+@api.get("/entregas", auth=auth_bearer, tags=["Entregas / Delivery"])
+def listar_entregas(request):
+    empresa, _ = get_empresa_and_user_from_request(request)
+    vendas_del = Venda.objects.filter(
+        empresa=empresa,
+        status='CONCLUIDA',
+        tipo_entrega='DELIVERY'
+    ).select_related("operador", "sessao_caixa").prefetch_related("itens").order_by("-data_hora")[:50]
+    return [serializar_venda(v) for v in vendas_del]
+
+@api.post("/entregas/{venda_id}/estado", auth=auth_bearer, tags=["Entregas / Delivery"])
+def atualizar_estado_entrega(request, venda_id: int, data: AtualizarEntregaSchema):
+    empresa, _ = get_empresa_and_user_from_request(request)
+    venda = get_object_or_404(Venda, id=venda_id, empresa=empresa)
+    novo_estado = (data.estado_entrega or "").upper()
+    if novo_estado not in ["PENDENTE", "EM_ENTREGA", "ENTREGUE"]:
+        return api.create_response(request, {"erro": "Estado de entrega inválido."}, status=400)
+    venda.estado_entrega = novo_estado
+    venda.save()
+    return {"sucesso": True, "estado_entrega": venda.estado_entrega, "mensagem": f"Entrega da Venda #{venda.id} marcada como {novo_estado}!"}
+
+
+# -------------------------------------------------------------
+# ROTAS: SAAS MENSALIDADES & RENOVAÇÃO (SUPERADMIN)
+# -------------------------------------------------------------
+
+class RenovarEmpresaSchema(Schema):
+    valor: float = 15000.0
+    dias: int = 30
+    plano: Optional[str] = "BASICO"
+    metodo: Optional[str] = "Multicaixa Express"
+    observacao: Optional[str] = ""
+
+@api.post("/saas/empresas/{empresa_id}/renovar", auth=auth_bearer, tags=["SaaS Admin"])
+def renovar_mensalidade_empresa(request, empresa_id: int, data: RenovarEmpresaSchema):
+    user = getattr(request, 'auth_user', None) or getattr(request, 'auth', None)
+    if not is_usuario_superadmin(user):
+        return api.create_response(request, {"erro": "Acesso negado."}, status=403)
+
+    empresa = get_object_or_404(Empresa, id=empresa_id)
+    hoje = timezone.now().date()
+    base = empresa.data_proxima_renovacao or hoje
+    if base < hoje:
+        base = hoje
+
+    with transaction.atomic():
+        empresa.data_proxima_renovacao = base + timedelta(days=max(1, int(data.dias or 30)))
+        empresa.valor_mensalidade = Decimal(str(data.valor or 15000))
+        if data.plano:
+            empresa.plano = data.plano
+        empresa.ativo = True
+        empresa.save()
+
+        PagamentoMensalidade.objects.create(
+            empresa=empresa,
+            valor=Decimal(str(data.valor or 15000)),
+            dias_adicionados=max(1, int(data.dias or 30)),
+            metodo=(data.metodo or "Multicaixa Express").strip(),
+            observacao=(data.observacao or "").strip()
+        )
+
+    return {
+        "sucesso": True,
+        "mensagem": f"Mensalidade de {formatar_moeda(data.valor)} confirmada para '{empresa.nome}'! Renovado até {empresa.data_proxima_renovacao.strftime('%d/%m/%Y')}."
+    }
+
+@api.get("/saas/pagamentos", auth=auth_bearer, tags=["SaaS Admin"])
+def listar_pagamentos_saas(request):
+    user = getattr(request, 'auth_user', None) or getattr(request, 'auth', None)
+    if not is_usuario_superadmin(user):
+        return api.create_response(request, {"erro": "Acesso negado."}, status=403)
+
+    pags = PagamentoMensalidade.objects.select_related("empresa").all()[:50]
+    total_recebido = sum(p.valor for p in pags)
+    return {
+        "total_recebido": float(total_recebido),
+        "pagamentos": [
+            {
+                "id": p.id,
+                "empresa_nome": p.empresa.nome,
+                "valor": float(p.valor),
+                "dias_adicionados": p.dias_adicionados,
+                "metodo": p.metodo,
+                "observacao": p.observacao or "",
+                "data_pagamento": p.data_pagamento.strftime("%d/%m/%Y %H:%M")
+            }
+            for p in pags
+        ]
+    }

@@ -2,7 +2,7 @@
 import { ref } from 'vue'
 import axios from 'axios'
 
-const emit = defineEmits(['login-sucesso'])
+const emit = defineEmits(['login-sucesso', 'conta-bloqueada'])
 
 const username = ref('')
 const password = ref('')
@@ -30,6 +30,14 @@ const fazerLogin = async () => {
     
     emit('login-sucesso', usuario)
   } catch (err) {
+    if (err.response && err.response.data && (err.response.data.codigo === 'CONTA_EXPIRADA' || err.response.data.codigo === 'CONTA_SUSPENSA')) {
+      emit('conta-bloqueada', {
+        codigo: err.response.data.codigo,
+        empresaNome: err.response.data.empresa_nome,
+        mensagem: err.response.data.erro
+      })
+      return
+    }
     if (err.response && err.response.data && err.response.data.erro) {
       erro.value = err.response.data.erro
     } else {

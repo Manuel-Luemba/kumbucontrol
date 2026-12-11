@@ -1,5 +1,7 @@
 <script setup>
 import { ref, computed } from 'vue'
+import axios from 'axios'
+import { toast } from '../utils/toast'
 
 const props = defineProps({
   empresas: {
@@ -19,23 +21,68 @@ const emit = defineEmits([
 const busca = ref('')
 const filtroStatus = ref('TODAS') // 'TODAS', 'ATIVAS', 'BLOQUEADAS'
 
+// Modal Elegante de Prazo de Teste (Substitui prompt() nativo)
+const empresaParaTeste = ref(null)
+const diasTesteInput = ref(30)
+
+// Modal de Renovação / Pagamento de Mensalidade
+const empresaParaRenovar = ref(null)
+const valorMensalidadeInput = ref(15000)
+const diasRenovacaoInput = ref(30)
+const planoRenovacaoInput = ref('BASICO')
+const metodoRenovacaoInput = ref('Multicaixa Express')
+const loadingRenovacao = ref(false)
+
 const formatKz = (val) => {
   return Number(val || 0).toLocaleString('pt-AO') + ' Kz'
 }
 
-const estenderTeste = (emp) => {
-  const input = prompt(
-    `⏳ DEFINIR PRAZO DE TESTE - ${emp.nome}\n\nQuantos dias de teste pretende conceder a esta loja a contar de hoje?\n(Ex: digite 30 para 1 mês de teste, 45 para 45 dias, 60 para 2 meses, etc.):`,
-    emp.dias_teste || '30'
-  )
-  if (!input) return
-  const dias = parseInt(input.trim())
+const abrirModalTeste = (emp) => {
+  empresaParaTeste.value = emp
+  diasTesteInput.value = emp.dias_teste || 30
+}
+
+const confirmarPrazoTeste = () => {
+  const dias = parseInt(diasTesteInput.value)
   if (isNaN(dias) || dias <= 0) {
-    alert('Por favor, informe um número válido de dias (maior que 0).')
+    toast.warning('Informe um número válido de dias (maior que 0).')
     return
   }
-  emit('estender-teste', emp.id, dias)
+  emit('estender-teste', empresaParaTeste.value.id, dias)
+  empresaParaTeste.value = null
 }
+
+const abrirModalRenovacao = (emp) => {
+  empresaParaRenovar.value = emp
+  valorMensalidadeInput.value = emp.valor_mensalidade || 15000
+  diasRenovacaoInput.value = 30
+  planoRenovacaoInput.value = emp.plano === 'TESTE' ? 'BASICO' : emp.plano
+  metodoRenovacaoInput.value = 'Multicaixa Express'
+}
+
+const confirmarRenovacao = async () => {
+  if (!empresaParaRenovar.value) return
+  try {
+    loadingRenovacao.value = true
+    const res = await axios.post(`/api/saas/empresas/${empresaParaRenovar.value.id}/renovar`, {
+      valor: Number(valorMensalidadeInput.value || 15000),
+      dias: Number(diasRenovacaoInput.value || 30),
+      plano: planoRenovacaoInput.value,
+      metodo: metodoRenovacaoInput.value
+    })
+    toast.success(res.data?.mensagem || 'Mensalidade confirmada e loja renovada!')
+    empresaParaRenovar.value = null
+    emit('atualizar')
+  } catch (err) {
+    toast.error(err.response?.data?.erro || 'Erro ao renovar mensalidade.')
+  } finally {
+    loadingRenovacao.value = false
+  }
+}
+
+const totalRecebidoSaas = computed(() => {
+  return props.empresas.reduce((sum, e) => sum + (e.total_pago_saas || 0), 0)
+})
 
 const empresasFiltradas = computed(() => {
   return props.empresas.filter(emp => {
@@ -226,20 +273,31 @@ const whatsappUrl = (tel) => {
             </span>
           </div>
 
-          <div class="text-[11px] text-slate-400 flex items-center gap-3 pt-1">
+          <div class="text-[11px] text-slate-400 flex items-center gap-3 pt-1 flex-wrap">
             <span>Caixas / Utilizadores: <strong class="text-slate-200">{{ emp.total_usuarios }} / {{ emp.max_usuarios }}</strong></span>
             <span>•</span>
-            <span>Vendas Concluídas: <strong class="text-slate-200">{{ emp.total_vendas }}</strong></span>
+            <span>Vendas: <strong class="text-slate-200">{{ emp.total_vendas }}</strong></span>
             <span>•</span>
-            <span>Total Faturado: <strong class="text-emerald-400">{{ formatKz(emp.faturado_total) }}</strong></span>
+            <span>Faturado: <strong class="text-emerald-400">{{ formatKz(emp.faturado_total) }}</strong></span>
+            <span v-if="emp.data_proxima_renovacao">• 📅 Próx. Renovação: <strong class="text-amber-300">{{ emp.data_proxima_renovacao }}</strong></span>
+            <span v-if="emp.slug">• <a :href="`/loja/${emp.slug}`" target="_blank" class="text-teal-400 hover:underline font-bold">🛍️ Catálogo</a></span>
           </div>
         </div>
 
         <!-- Ações do SuperAdmin -->
         <div class="flex items-center gap-2 pt-3 lg:pt-0 border-t lg:border-t-0 border-slate-800 flex-wrap">
+          <!-- Botão Renovar Mensalidade (Pago) -->
+          <button
+            @click="abrirModalRenovacao(emp)"
+            class="px-3 py-2 text-xs font-bold rounded-xl transition-all border bg-emerald-500/15 hover:bg-emerald-500 text-emerald-300 hover:text-slate-950 border-emerald-500/30 flex items-center gap-1.5 active:scale-95"
+            title="Registar pagamento de mensalidade e renovar assinatura"
+          >
+            <span>💳 Renovar (Pago)</span>
+          </button>
+
           <!-- Botão Definir / Prolongar Prazo de Teste -->
           <button 
-            @click="estenderTeste(emp)"
+            @click="abrirModalTeste(emp)"
             class="px-3 py-2 text-xs font-bold rounded-xl transition-all border bg-purple-500/10 hover:bg-purple-500 text-purple-300 hover:text-slate-950 border-purple-500/30 flex items-center gap-1.5 active:scale-95"
             title="Definir dias de teste grátis para esta loja"
           >
@@ -261,6 +319,87 @@ const whatsappUrl = (tel) => {
 
       </div>
 
+    </div>
+
+    <!-- Modal Prazo de Teste -->
+    <div v-if="empresaParaTeste" class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+      <div class="bg-slate-900 border border-slate-800 w-full max-w-md rounded-2xl p-6 shadow-2xl space-y-4">
+        <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+          <h3 class="font-black text-sm text-white">⏳ Definir Prazo de Teste — {{ empresaParaTeste.nome }}</h3>
+          <button @click="empresaParaTeste = null" class="text-slate-400 hover:text-white font-bold">✕</button>
+        </div>
+        <div class="flex flex-wrap gap-1.5">
+          <button
+            v-for="d in [7, 14, 30, 45, 60, 90]"
+            :key="d"
+            type="button"
+            @click="diasTesteInput = d"
+            class="px-3 py-1.5 rounded-lg text-xs font-bold border"
+            :class="Number(diasTesteInput) === d ? 'bg-purple-600 text-white border-purple-500' : 'bg-slate-950 border-slate-800 text-slate-400'"
+          >
+            {{ d }} dias
+          </button>
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-300 mb-1">Total de dias a contar de hoje</label>
+          <input v-model="diasTesteInput" type="number" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm font-black text-purple-300 focus:outline-none focus:border-purple-500" />
+        </div>
+        <div class="flex justify-end gap-2">
+          <button @click="empresaParaTeste = null" class="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl text-xs font-bold">Cancelar</button>
+          <button @click="confirmarPrazoTeste" class="px-5 py-2 bg-purple-600 hover:bg-purple-500 text-white rounded-xl text-xs font-black">Confirmar Prazo</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal Renovar Mensalidade (Pago) -->
+    <div v-if="empresaParaRenovar" class="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+      <div class="bg-slate-900 border border-emerald-500/30 w-full max-w-md rounded-2xl p-6 shadow-2xl space-y-4">
+        <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+          <h3 class="font-black text-sm text-white">💳 Confirmar Mensalidade — {{ empresaParaRenovar.nome }}</h3>
+          <button @click="empresaParaRenovar = null" class="text-slate-400 hover:text-white font-bold">✕</button>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3 text-xs">
+          <div>
+            <label class="block font-bold text-slate-400 mb-1">Valor Recebido (Kz)</label>
+            <input v-model="valorMensalidadeInput" type="number" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-emerald-400 font-black focus:outline-none" />
+          </div>
+          <div>
+            <label class="block font-bold text-slate-400 mb-1">Dias Renovados</label>
+            <select v-model="diasRenovacaoInput" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-white font-bold focus:outline-none">
+              <option :value="30">30 dias (Mensal)</option>
+              <option :value="90">90 dias (Trimestral)</option>
+              <option :value="365">365 dias (Anual)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3 text-xs">
+          <div>
+            <label class="block font-bold text-slate-400 mb-1">Plano Contratado</label>
+            <select v-model="planoRenovacaoInput" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-white font-bold focus:outline-none">
+              <option value="BASICO">Básico (1 Caixa)</option>
+              <option value="PRO">Pro (até 3 Caixas)</option>
+              <option value="ILIMITADO">Ilimitado</option>
+            </select>
+          </div>
+          <div>
+            <label class="block font-bold text-slate-400 mb-1">Método</label>
+            <select v-model="metodoRenovacaoInput" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3 py-2.5 text-white font-bold focus:outline-none">
+              <option value="Multicaixa Express">Multicaixa Express</option>
+              <option value="Transferência Bancária">Transferência Bancária</option>
+              <option value="Dinheiro Vivo">Dinheiro Vivo</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="flex justify-end gap-2 pt-2">
+          <button @click="empresaParaRenovar = null" class="px-4 py-2 bg-slate-800 text-slate-300 rounded-xl text-xs font-bold">Cancelar</button>
+          <button @click="confirmarRenovacao" :disabled="loadingRenovacao" class="px-5 py-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 rounded-xl text-xs font-black">
+            {{ loadingRenovacao ? 'A Registar...' : '✓ Confirmar Pagamento' }}
+          </button>
+        </div>
+      </div>
     </div>
 
   </div>

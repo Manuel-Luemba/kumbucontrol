@@ -17,7 +17,25 @@ import EditarProdutoModal from './components/EditarProdutoModal.vue'
 import NovoOperadorModal from './components/NovoOperadorModal.vue'
 import SaasAdminView from './components/SaasAdminView.vue'
 import NovaEmpresaModal from './components/NovaEmpresaModal.vue'
+import ToastContainer from './components/ToastContainer.vue'
+import CatalogoPublicoView from './components/CatalogoPublicoView.vue'
+import ContaExpiradaView from './components/ContaExpiradaView.vue'
 import { tocarSomSucessoVenda, tocarSomErro } from './utils/audio'
+import { toast } from './utils/toast'
+
+// Detetar se é o link público de Catálogo Online (/loja/<slug> ou ?loja=<slug>)
+const detetarSlugCatalogo = () => {
+  if (typeof window === 'undefined') return null
+  const matchPath = window.location.pathname.match(/^\/loja\/([^/]+)\/?$/i)
+  if (matchPath && matchPath[1]) return decodeURIComponent(matchPath[1])
+  const params = new URLSearchParams(window.location.search)
+  return params.get('loja') || null
+}
+const catalogoPublicoSlug = ref(detetarSlugCatalogo())
+
+// Estado de Conta Expirada / Suspensa
+const contaBloqueadaInfo = ref(null)
+const periodoDashboard = ref('hoje')
 
 // Sessão do Utilizador
 const usuarioLogado = ref(null)
@@ -83,7 +101,7 @@ const carregarDados = async (tentativas = 3) => {
 
     // Se for DONO, também carrega resumo financeiro e lista da equipa
     if (usuarioLogado.value.cargo === 'DONO') {
-      chamadas.push(axios.get('/api/dashboard/resumo'))
+      chamadas.push(axios.get(`/api/dashboard/resumo?periodo=${periodoDashboard.value}`))
       chamadas.push(axios.get('/api/equipa'))
     }
 
@@ -112,7 +130,21 @@ const carregarDados = async (tentativas = 3) => {
   }
 }
 
+const mudarPeriodoDashboard = async (novoPeriodo) => {
+  periodoDashboard.value = novoPeriodo
+  try {
+    loadingAcao.value = true
+    const res = await axios.get(`/api/dashboard/resumo?periodo=${novoPeriodo}`)
+    resumoDono.value = res.data
+  } catch (err) {
+    toast.error('Erro ao carregar relatório deste período.')
+  } finally {
+    loadingAcao.value = false
+  }
+}
+
 onMounted(() => {
+  if (catalogoPublicoSlug.value) return
   inicializarSessao()
   if (usuarioLogado.value) {
     carregarDados()
@@ -187,6 +219,10 @@ const finalizarVenda = async (dadosOuForma) => {
       valor_tpa: dadosOuForma.valor_tpa,
       valor_entregue: dadosOuForma.valor_entregue,
       troco: dadosOuForma.troco,
+      canal_venda: dadosOuForma.canal_venda || 'BALCAO',
+      tipo_entrega: dadosOuForma.tipo_entrega || 'BALCAO',
+      taxa_entrega: dadosOuForma.taxa_entrega || 0,
+      endereco_entrega: dadosOuForma.endereco_entrega || null,
       itens
     } : {
       forma_pagamento: dadosOuForma,
@@ -197,7 +233,7 @@ const finalizarVenda = async (dadosOuForma) => {
 
     if (res.data.erro) {
       tocarSomErro()
-      alert(res.data.erro)
+      toast.error(res.data.erro)
       return
     }
 
@@ -226,7 +262,7 @@ const finalizarVenda = async (dadosOuForma) => {
       notificacaoSucesso.value = null
     }, 6000)
   } catch (err) {
-    alert('Erro ao finalizar venda. Verifique a conexão com o servidor.')
+    toast.error('Erro ao finalizar venda. Verifique a conexão com o servidor.')
   } finally {
     loadingAcao.value = false
   }
@@ -239,12 +275,13 @@ const abrirCaixa = async (saldoInicial) => {
       saldo_inicial: Number(saldoInicial)
     })
     if (res.data.erro) {
-      alert(res.data.erro)
+      toast.error(res.data.erro)
     } else {
+      toast.success('Caixa aberto com sucesso! Bom turno de vendas.')
       await carregarDados()
     }
   } catch (err) {
-    alert('Erro ao abrir caixa.')
+    toast.error('Erro ao abrir caixa.')
   }
 }
 
@@ -255,17 +292,18 @@ const fecharCaixaConfirmado = async (dadosFecho) => {
     isFechoOpen.value = false
     
     if (res.data.erro) {
-      alert(res.data.erro)
+      toast.error(res.data.erro)
     } else {
       const aud = res.data.resumo_auditoria
-      const msg = aud.quebra_detectada
-        ? `🚨 CAIXA FECHADO: Quebra de ${formatKz(aud.diferenca_total)} detetada! Alerta enviado ao WhatsApp do Dono.`
-        : `✅ CAIXA FECHADO: Relatório de conferência enviado ao WhatsApp do Dono!`
-      alert(msg)
+      if (aud.quebra_detectada) {
+        toast.warning(`CAIXA FECHADO: Quebra de ${formatKz(aud.diferenca_total)} detetada! Alerta enviado ao Dono.`, 7000)
+      } else {
+        toast.success('CAIXA FECHADO: Relatório de conferência enviado ao WhatsApp do Dono!', 6000)
+      }
       await carregarDados()
     }
   } catch (err) {
-    alert('Erro ao submeter fecho de caixa.')
+    toast.error('Erro ao submeter fecho de caixa.')
   }
 }
 
@@ -278,9 +316,10 @@ const confirmarAbastecimento = async (dadosStock) => {
       motivo: dadosStock.motivo
     })
     isStockOpen.value = false
+    toast.success('Stock atualizado com sucesso!')
     await carregarDados()
   } catch (err) {
-    alert('Erro ao atualizar stock.')
+    toast.error('Erro ao atualizar stock.')
   }
 }
 
@@ -290,14 +329,14 @@ const confirmarSangria = async (dadosSangria) => {
     loadingAcao.value = true
     const res = await axios.post('/api/caixa/sangria', dadosSangria)
     if (res.data.erro) {
-      alert(res.data.erro)
+      toast.error(res.data.erro)
       return
     }
     isSangriaOpen.value = false
-    alert(res.data.mensagem)
+    toast.success(res.data.mensagem)
     await carregarDados()
   } catch (err) {
-    alert('Erro ao registar sangria.')
+    toast.error('Erro ao registar saída de caixa.')
   } finally {
     loadingAcao.value = false
   }
@@ -478,10 +517,10 @@ const estenderTesteEmpresa = async (empresaId, dias) => {
     const res = await axios.put(`/api/saas/empresas/${empresaId}`, {
       dias_teste: dias
     })
-    alert(res.data.mensagem || `Prazo de teste atualizado para ${dias} dias com sucesso!`)
+    toast.success(res.data.mensagem || `Prazo de teste atualizado para ${dias} dias com sucesso!`)
     await carregarEmpresasSaas()
   } catch (err) {
-    alert(err.response?.data?.erro || 'Erro ao alterar prazo de teste.')
+    toast.error(err.response?.data?.erro || 'Erro ao alterar prazo de teste.')
   } finally {
     loadingAcao.value = false
   }
@@ -489,8 +528,27 @@ const estenderTesteEmpresa = async (empresaId, dias) => {
 </script>
 
 <template>
+  <!-- Notificações Toast Globais -->
+  <ToastContainer />
+
+  <!-- CATÁLOGO ONLINE PÚBLICO (/loja/<slug>) — SEM LOGIN -->
+  <CatalogoPublicoView v-if="catalogoPublicoSlug" :slug="catalogoPublicoSlug" />
+
+  <!-- TELA DE CONTA EXPIRADA / SUSPENSA -->
+  <ContaExpiradaView
+    v-else-if="contaBloqueadaInfo"
+    :empresaNome="contaBloqueadaInfo.empresaNome"
+    :mensagem="contaBloqueadaInfo.mensagem"
+    :codigo="contaBloqueadaInfo.codigo"
+    @voltar-login="contaBloqueadaInfo = null"
+  />
+
   <!-- ECRÃ DE LOGIN OBRIGATÓRIO SE NÃO ESTIVER AUTENTICADO -->
-  <LoginView v-if="!usuarioLogado" @login-sucesso="onLoginSucesso" />
+  <LoginView
+    v-else-if="!usuarioLogado"
+    @login-sucesso="onLoginSucesso"
+    @conta-bloqueada="info => contaBloqueadaInfo = info"
+  />
 
   <!-- APLICAÇÃO PRINCIPAL (SE ESTIVER AUTENTICADO) -->
   <div v-else class="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans">
@@ -577,7 +635,9 @@ const estenderTesteEmpresa = async (empresaId, dias) => {
         :resumoDono="resumoDono"
         :equipa="equipa"
         :loading="loadingAcao"
+        :periodoAtivo="periodoDashboard"
         @atualizar="carregarDados"
+        @mudar-periodo="mudarPeriodoDashboard"
         @abrir-talao="abrirTalao"
         @abrir-cancelamento="abrirCancelamento"
         @abrir-modal-operador="isNovoOperadorOpen = true"

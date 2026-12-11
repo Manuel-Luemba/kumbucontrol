@@ -1,6 +1,8 @@
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { tocarBeepScanner } from '../utils/audio'
+import { toast } from '../utils/toast'
+import BarcodeScannerModal from './BarcodeScannerModal.vue'
 
 const props = defineProps({
   produtos: {
@@ -46,12 +48,41 @@ const mistoDinheiro = ref(null)
 const mistoTpa = ref(null)
 const mistoNotaEntregue = ref(null)
 
+// Social Commerce, Delivery & Scanner de Câmara
+const isScannerOpen = ref(false)
+const canalVenda = ref('BALCAO') // 'BALCAO', 'INSTAGRAM', 'WHATSAPP'
+const tipoEntrega = ref('BALCAO') // 'BALCAO', 'DELIVERY'
+const taxaEntrega = ref(0)
+const enderecoEntrega = ref('')
+
+const onCodigoLidoCamara = (codigo) => {
+  const termo = String(codigo || '').trim().toLowerCase()
+  const match = props.produtos.find(p => p.codigo_barras && p.codigo_barras.toLowerCase() === termo)
+  if (match) {
+    if (match.stock_atual > 0) {
+      tocarBeepScanner()
+      emit('add-to-cart', match)
+      toast.success(`Adicionado: ${match.nome}`)
+    } else {
+      toast.warning(`Produto '${match.nome}' encontrado, mas está esgotado!`)
+    }
+  } else {
+    busca.value = codigo
+    toast.info(`Código lido: ${codigo} (nenhum produto exato encontrado)`)
+  }
+}
+
 const formatKz = (val) => {
   return Number(val || 0).toLocaleString('pt-AO') + ' Kz'
 }
 
-const totalVenda = computed(() => {
+const subtotalCarrinho = computed(() => {
   return props.carrinho.reduce((sum, item) => sum + (item.produto.preco_venda * item.quantidade), 0)
+})
+
+const totalVenda = computed(() => {
+  const taxa = tipoEntrega.value === 'DELIVERY' ? Number(taxaEntrega.value || 0) : 0
+  return subtotalCarrinho.value + Math.max(0, taxa)
 })
 
 const trocoCalculado = computed(() => {
@@ -91,6 +122,10 @@ watch(() => props.carrinho.length, (novoTamanho) => {
     mistoTpa.value = null
     mistoNotaEntregue.value = null
     formaPagamento.value = 'DINHEIRO'
+    canalVenda.value = 'BALCAO'
+    tipoEntrega.value = 'BALCAO'
+    taxaEntrega.value = 0
+    enderecoEntrega.value = ''
   }
 })
 
@@ -210,17 +245,24 @@ onUnmounted(() => {
 const concluirVendaClicada = () => {
   if (props.carrinho.length === 0) return
 
+  const extrasCanalDelivery = {
+    canal_venda: canalVenda.value,
+    tipo_entrega: tipoEntrega.value,
+    taxa_entrega: tipoEntrega.value === 'DELIVERY' ? Number(taxaEntrega.value || 0) : 0,
+    endereco_entrega: tipoEntrega.value === 'DELIVERY' ? enderecoEntrega.value.trim() : null
+  }
+
   if (formaPagamento.value === 'MISTO') {
     const din = Number(mistoDinheiro.value || 0)
     const tpa = Number(mistoTpa.value || 0)
     if ((din + tpa) !== totalVenda.value) {
-      alert(`A soma de Dinheiro (${formatKz(din)}) e TPA (${formatKz(tpa)}) tem de ser rigorosamente igual a ${formatKz(totalVenda.value)}.`)
+      toast.warning(`A soma de Dinheiro (${formatKz(din)}) e TPA (${formatKz(tpa)}) tem de ser rigorosamente igual a ${formatKz(totalVenda.value)}.`)
       return
     }
 
     const notaEntregue = Number(mistoNotaEntregue.value || din)
     if (notaEntregue < din) {
-      alert(`A nota entregue (${formatKz(notaEntregue)}) não pode ser inferior ao valor a pagar em dinheiro (${formatKz(din)}).`)
+      toast.warning(`A nota entregue (${formatKz(notaEntregue)}) não pode ser inferior ao valor a pagar em dinheiro (${formatKz(din)}).`)
       return
     }
 
@@ -231,7 +273,8 @@ const concluirVendaClicada = () => {
       valor_dinheiro: din,
       valor_tpa: tpa,
       valor_entregue: tpa + notaEntregue,
-      troco: troco
+      troco: troco,
+      ...extrasCanalDelivery
     })
     // Resetar campos após venda
     mistoDinheiro.value = null
@@ -242,7 +285,8 @@ const concluirVendaClicada = () => {
     emit('finalizar-venda', {
       forma_pagamento: formaPagamento.value,
       valor_entregue: Number(valorEntregue.value || totalVenda.value),
-      troco: trocoCalculado.value
+      troco: trocoCalculado.value,
+      ...extrasCanalDelivery
     })
     valorEntregue.value = null
     formaPagamento.value = 'DINHEIRO'
@@ -317,16 +361,26 @@ const produtosFiltrados = computed(() => {
 
         <!-- Barra de Busca e Atalhos de Operação do Balcão -->
         <div class="flex flex-col sm:flex-row gap-2.5">
-          <div class="relative flex-1">
-            <span class="absolute left-3.5 top-3 text-slate-500 text-sm">🔍</span>
-            <input 
-              ref="inputBuscaRef"
-              v-model="busca"
-              @keydown="onBuscaKeydown"
-              type="text" 
-              placeholder="Pesquisar produto ou ler código de barras (F2 / Enter)..." 
-              class="w-full bg-slate-900 border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
-            />
+          <div class="relative flex-1 flex gap-1.5">
+            <div class="relative flex-1">
+              <span class="absolute left-3.5 top-3 text-slate-500 text-sm">🔍</span>
+              <input 
+                ref="inputBuscaRef"
+                v-model="busca"
+                @keydown="onBuscaKeydown"
+                type="text" 
+                placeholder="Pesquisar produto ou ler código de barras (F2 / Enter)..." 
+                class="w-full bg-slate-900 border border-slate-800 rounded-xl pl-10 pr-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+              />
+            </div>
+            <button
+              type="button"
+              @click="isScannerOpen = true"
+              class="px-3 py-2 bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-emerald-500/40 rounded-xl text-sm text-emerald-400 transition-all active:scale-95 shrink-0"
+              title="Ler Código de Barras pela Câmara"
+            >
+              📷
+            </button>
           </div>
           <div class="flex items-center gap-1.5 flex-wrap">
             <button
@@ -410,6 +464,9 @@ const produtosFiltrados = computed(() => {
                     {{ prod.stock_atual <= 0 ? 'Esgotado' : (prod.stock_atual <= (prod.stock_minimo || 5) ? `⚠️ ${prod.stock_atual} un` : `${prod.stock_atual} un`) }}
                   </span>
                 </div>
+              </div>
+              <div v-if="prod.imagem_url" class="mb-2.5 -mx-1 -mt-1 rounded-xl overflow-hidden bg-slate-950 h-24 border border-slate-800/80">
+                <img :src="prod.imagem_url" :alt="prod.nome" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
               </div>
               <h3 class="font-bold text-sm text-slate-100 group-hover:text-emerald-400 transition-colors line-clamp-2">
                 {{ prod.nome }}
@@ -694,6 +751,54 @@ const produtosFiltrados = computed(() => {
               </div>
             </div>
 
+            <!-- Canal de Venda & Delivery (Opcional) -->
+            <div class="bg-slate-950 p-2.5 rounded-xl border border-slate-800 space-y-2">
+              <div class="flex items-center justify-between gap-1">
+                <span class="text-[10px] font-bold text-slate-400 uppercase">Origem:</span>
+                <div class="flex items-center gap-1">
+                  <button
+                    v-for="c in [{ id: 'BALCAO', lbl: '🏪 Balcão' }, { id: 'INSTAGRAM', lbl: '📸 Insta' }, { id: 'WHATSAPP', lbl: '💬 Zap' }]"
+                    :key="c.id"
+                    type="button"
+                    @click="canalVenda = c.id"
+                    class="px-2 py-0.5 rounded-lg text-[10px] font-bold border transition-all"
+                    :class="canalVenda === c.id ? 'bg-purple-500/20 border-purple-500 text-purple-300' : 'bg-slate-900 border-slate-800 text-slate-400'"
+                  >
+                    {{ c.lbl }}
+                  </button>
+                </div>
+              </div>
+
+              <div class="flex items-center justify-between gap-2 pt-1 border-t border-slate-800/60">
+                <label class="flex items-center gap-1.5 text-[11px] font-bold text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    :checked="tipoEntrega === 'DELIVERY'"
+                    @change="tipoEntrega = $event.target.checked ? 'DELIVERY' : 'BALCAO'"
+                    class="accent-emerald-500 rounded"
+                  />
+                  🛵 Entrega / Motoqueiro
+                </label>
+                <div v-if="tipoEntrega === 'DELIVERY'" class="flex items-center gap-1">
+                  <span class="text-[10px] text-slate-400">Taxa:</span>
+                  <input
+                    type="number"
+                    v-model="taxaEntrega"
+                    placeholder="1500"
+                    class="w-20 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-[11px] text-right font-bold text-amber-400 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <input
+                v-if="tipoEntrega === 'DELIVERY'"
+                type="text"
+                v-model="enderecoEntrega"
+                placeholder="Bairro / Referência de entrega (ex: Kilamba, Bloco B...)"
+                class="w-full bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5 text-[11px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+              />
+            </div>
+
             <!-- Somatório Final -->
             <div class="bg-slate-950 p-3 rounded-xl border border-slate-800 flex items-center justify-between">
               <span class="text-xs text-slate-400 font-semibold">Total a Pagar:</span>
@@ -720,6 +825,13 @@ const produtosFiltrados = computed(() => {
       </div>
 
     </div>
+
+    <!-- Modal Scanner Código de Barras pela Câmara -->
+    <BarcodeScannerModal
+      :isOpen="isScannerOpen"
+      @close="isScannerOpen = false"
+      @codigo-lido="onCodigoLidoCamara"
+    />
 
   </div>
 </template>
