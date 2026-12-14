@@ -54,6 +54,13 @@ const canalVenda = ref('BALCAO') // 'BALCAO', 'INSTAGRAM', 'WHATSAPP'
 const tipoEntrega = ref('BALCAO') // 'BALCAO', 'DELIVERY'
 const taxaEntrega = ref(0)
 const enderecoEntrega = ref('')
+const descontoVenda = ref(0)
+
+const precoUnitarioEfetivo = (prod) => {
+  return (prod.preco_promocional && prod.preco_promocional > 0 && prod.preco_promocional < prod.preco_venda)
+    ? prod.preco_promocional
+    : prod.preco_venda
+}
 
 const onCodigoLidoCamara = (codigo) => {
   const termo = String(codigo || '').trim().toLowerCase()
@@ -77,12 +84,13 @@ const formatKz = (val) => {
 }
 
 const subtotalCarrinho = computed(() => {
-  return props.carrinho.reduce((sum, item) => sum + (item.produto.preco_venda * item.quantidade), 0)
+  return props.carrinho.reduce((sum, item) => sum + (precoUnitarioEfetivo(item.produto) * item.quantidade), 0)
 })
 
 const totalVenda = computed(() => {
   const taxa = tipoEntrega.value === 'DELIVERY' ? Number(taxaEntrega.value || 0) : 0
-  return subtotalCarrinho.value + Math.max(0, taxa)
+  const desc = Math.min(subtotalCarrinho.value, Math.max(0, Number(descontoVenda.value || 0)))
+  return Math.max(0, subtotalCarrinho.value - desc) + Math.max(0, taxa)
 })
 
 const trocoCalculado = computed(() => {
@@ -126,6 +134,7 @@ watch(() => props.carrinho.length, (novoTamanho) => {
     tipoEntrega.value = 'BALCAO'
     taxaEntrega.value = 0
     enderecoEntrega.value = ''
+    descontoVenda.value = 0
   }
 })
 
@@ -246,6 +255,7 @@ const concluirVendaClicada = () => {
   if (props.carrinho.length === 0) return
 
   const extrasCanalDelivery = {
+    desconto: Math.max(0, Number(descontoVenda.value || 0)),
     canal_venda: canalVenda.value,
     tipo_entrega: tipoEntrega.value,
     taxa_entrega: tipoEntrega.value === 'DELIVERY' ? Number(taxaEntrega.value || 0) : 0,
@@ -478,9 +488,14 @@ const produtosFiltrados = computed(() => {
             </div>
 
             <div class="mt-4 pt-2 border-t border-slate-800/80 flex items-center justify-between">
-              <span class="font-black text-sm text-emerald-400">
-                {{ formatKz(prod.preco_venda) }}
-              </span>
+              <div class="flex items-baseline gap-1.5 flex-wrap">
+                <span class="font-black text-sm text-emerald-400">
+                  {{ formatKz(precoUnitarioEfetivo(prod)) }}
+                </span>
+                <span v-if="prod.preco_promocional && prod.preco_promocional < prod.preco_venda" class="text-[10px] text-slate-500 line-through">
+                  {{ formatKz(prod.preco_venda) }}
+                </span>
+              </div>
               <span class="w-7 h-7 rounded-lg bg-emerald-500/10 group-hover:bg-emerald-500 text-emerald-400 group-hover:text-slate-950 flex items-center justify-center font-bold text-sm transition-all">
                 +
               </span>
@@ -801,6 +816,18 @@ const produtosFiltrados = computed(() => {
                 placeholder="Bairro / Referência de entrega (ex: Kilamba, Bloco B...)"
                 class="w-full bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5 text-[11px] text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
               />
+
+              <!-- Desconto Rápido (Opcional) -->
+              <div class="flex items-center justify-between gap-2 pt-1 border-t border-slate-800/60">
+                <span class="text-[10px] font-bold text-rose-300">🏷️ Desconto (Kz):</span>
+                <input
+                  type="number"
+                  min="0"
+                  v-model="descontoVenda"
+                  placeholder="0"
+                  class="w-24 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-[11px] text-right font-bold text-rose-300 focus:outline-none focus:border-rose-500"
+                />
+              </div>
             </div>
 
             <!-- Somatório Final -->

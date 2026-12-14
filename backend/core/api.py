@@ -22,7 +22,7 @@ auth_bearer = AuthBearer()
 
 api = NinjaAPI(
     title="KumbuControl API",
-    version="3.2.0",
+    version="3.3.0",
     description="Sistema Multi-tenant de Controlo de Caixa, Anti-Roubo, Gestão de Stock e Social Commerce para Angola"
 )
 
@@ -30,7 +30,7 @@ api = NinjaAPI(
 def health_check(request):
     return {
         "status": "online",
-        "versao": "3.2.0",
+        "versao": "3.3.0",
         "servidor_tempo": timezone.now().isoformat()
     }
 
@@ -93,6 +93,7 @@ class ProdutoSchema(Schema):
     id: int
     nome: str
     preco_venda: float
+    preco_promocional: Optional[float] = None
     preco_custo: float
     stock_atual: int
     stock_minimo: int
@@ -105,6 +106,7 @@ class ProdutoSchema(Schema):
 class CriarProdutoSchema(Schema):
     nome: str
     preco_venda: float
+    preco_promocional: Optional[float] = None
     preco_custo: Optional[float] = 0.0
     stock_atual: int
     stock_minimo: Optional[int] = 5
@@ -145,6 +147,7 @@ class ItemVendaOut(Schema):
 class EditarProdutoSchema(Schema):
     nome: Optional[str] = None
     preco_venda: Optional[float] = None
+    preco_promocional: Optional[float] = None
     preco_custo: Optional[float] = None
     stock_minimo: Optional[int] = None
     codigo_barras: Optional[str] = None
@@ -156,6 +159,7 @@ class EditarProdutoSchema(Schema):
 class CriarVendaSchema(Schema):
     forma_pagamento: str  # DINHEIRO, TPA, EXPRESS, TRANSFERENCIA, MISTO
     itens: List[ItemVendaIn]
+    desconto: Optional[float] = 0.0
     valor_dinheiro: Optional[float] = 0.0
     valor_tpa: Optional[float] = 0.0
     valor_entregue: Optional[float] = 0.0
@@ -175,6 +179,7 @@ class VendaOut(Schema):
     sessao_id: int
     operador: str
     total: float
+    desconto: float = 0.0
     forma_pagamento: str
     valor_dinheiro: float = 0.0
     valor_tpa: float = 0.0
@@ -248,6 +253,7 @@ def serializar_venda(v: Venda) -> dict:
         "sessao_id": v.sessao_caixa_id,
         "operador": v.operador.username,
         "total": float(v.total),
+        "desconto": float(getattr(v, 'desconto', 0) or 0),
         "forma_pagamento": v.forma_pagamento,
         "valor_dinheiro": float(v.valor_dinheiro or 0),
         "valor_tpa": float(v.valor_tpa or 0),
@@ -339,6 +345,93 @@ def login(request, data: LoginSchema):
             "total_usuarios": empresa.usuarios.count() if empresa else 1
         }
     }
+
+class RegistarLojaPublicaSchema(Schema):
+    nome_empresa: str
+    nome_dono: str
+    telefone_dono: str
+    endereco: Optional[str] = "Luanda, Angola"
+    instagram_username: Optional[str] = ""
+    username_dono: str
+    password_dono: str
+
+@api.post("/auth/registar-loja", tags=["Autenticação"])
+def registar_loja_publica(request, data: RegistarLojaPublicaSchema):
+    """Auto-registo público (Self-Service): o comerciante cria a sua loja com 14 dias grátis e entra de imediato"""
+    try:
+        nome_emp = (data.nome_empresa or "").strip()
+        nome_dono = (data.nome_dono or "").strip()
+        tel_dono = (data.telefone_dono or "").strip()
+        username_clean = (data.username_dono or "").strip().lower()
+        password_clean = (data.password_dono or "").strip()
+
+        if len(nome_emp) < 2:
+            return api.create_response(request, {"erro": "Informe o nome da sua loja ou negócio."}, status=400)
+        if len(tel_dono) < 6:
+            return api.create_response(request, {"erro": "Informe o seu número de WhatsApp válido."}, status=400)
+        if len(username_clean) < 3 or " " in username_clean:
+            return api.create_response(request, {"erro": "O nome de utilizador deve ter pelo menos 3 caracteres e sem espaços."}, status=400)
+        if len(password_clean) < 4:
+            return api.create_response(request, {"erro": "A palavra-passe deve ter pelo menos 4 caracteres."}, status=400)
+        if User.objects.filter(username__iexact=username_clean).exists():
+            return api.create_response(request, {"erro": f"O utilizador '{username_clean}' já está em uso. Escolha outro."}, status=400)
+
+        hoje = timezone.now().date()
+        dias_teste_padrao = 14
+        insta_limpo = (data.instagram_username or "").strip().lstrip("@")
+
+        with transaction.atomic():
+            empresa = Empresa.objects.create(
+                nome=nome_emp,
+                telefone_dono=tel_dono,
+                endereco=(data.endereco or "Luanda, Angola").strip(),
+                instagram_username=insta_limpo or None,
+                plano="TESTE",
+                dias_teste=dias_teste_padrao,
+                data_expiracao_teste=hoje + timedelta(days=dias_teste_padrao),
+                max_usuarios=2,
+                ativo=True,
+                catalogo_publico_ativo=True
+            )
+            user_dono = User.objects.create_user(
+                username=username_clean,
+                first_name=nome_dono or username_clean,
+                password=password_clean
+            )
+            PerfilUsuario.objects.create(
+                user=user_dono,
+                empresa=empresa,
+                cargo="DONO",
+                telefone=tel_dono
+            )
+            for cat_nome in ["Destaques", "Geral", "Promoções"]:
+                Categoria.objects.get_or_create(empresa=empresa, nome=cat_nome)
+
+        token = gerar_token_jwt(user_dono)
+        logger.info(f"[SELF-SERVICE] Nova loja registada: {empresa.nome} (@{user_dono.username} - {tel_dono})")
+
+        return {
+            "sucesso": True,
+            "token": token,
+            "mensagem": f"Bem-vindo ao KumbuControl! A loja '{empresa.nome}' foi criada com {dias_teste_padrao} dias de teste grátis!",
+            "usuario": {
+                "id": user_dono.id,
+                "username": user_dono.username,
+                "first_name": user_dono.first_name,
+                "last_name": "",
+                "is_superuser": False,
+                "cargo": "DONO",
+                "empresa_id": empresa.id,
+                "empresa_nome": empresa.nome,
+                "telefone_dono": empresa.telefone_dono,
+                "plano": f"TESTE ({dias_teste_padrao} dias restantes)",
+                "max_usuarios": empresa.max_usuarios,
+                "total_usuarios": 1
+            }
+        }
+    except Exception as e:
+        logger.error(f"Erro no auto-registo de loja: {e}", exc_info=True)
+        return api.create_response(request, {"erro": "Não foi possível criar a conta neste momento. Tente novamente."}, status=500)
 
 @api.get("/auth/me", auth=auth_bearer, tags=["Autenticação"])
 def obter_meu_perfil(request):
@@ -498,6 +591,7 @@ def listar_produtos(request):
             "id": p.id,
             "nome": p.nome,
             "preco_venda": float(p.preco_venda),
+            "preco_promocional": float(p.preco_promocional) if p.preco_promocional else None,
             "preco_custo": float(p.preco_custo),
             "stock_atual": p.stock_atual,
             "stock_minimo": p.stock_minimo,
@@ -523,6 +617,7 @@ def criar_produto(request, data: CriarProdutoSchema):
             categoria=categoria,
             nome=data.nome.strip(),
             preco_venda=Decimal(str(data.preco_venda)),
+            preco_promocional=Decimal(str(data.preco_promocional)) if (data.preco_promocional and data.preco_promocional > 0) else None,
             preco_custo=Decimal(str(data.preco_custo or 0)),
             stock_atual=data.stock_atual,
             stock_minimo=data.stock_minimo or 5,
@@ -591,6 +686,8 @@ def editar_produto(request, produto_id: int, data: EditarProdutoSchema):
         produto.nome = data.nome.strip()
     if data.preco_venda is not None and data.preco_venda > 0:
         produto.preco_venda = Decimal(str(data.preco_venda))
+    if data.preco_promocional is not None:
+        produto.preco_promocional = Decimal(str(data.preco_promocional)) if data.preco_promocional > 0 else None
     if data.preco_custo is not None:
         produto.preco_custo = Decimal(str(data.preco_custo))
     if data.stock_minimo is not None:
@@ -829,7 +926,12 @@ def realizar_venda(request, data: CriarVendaSchema):
                     "erro": f"Stock insuficiente para '{produto.nome}'. Disponível: {produto.stock_atual}, Solicitado: {item_in.quantidade}."
                 }
 
-            subtotal = produto.preco_venda * item_in.quantidade
+            preco_efetivo = (
+                produto.preco_promocional
+                if (produto.preco_promocional and produto.preco_promocional > 0 and produto.preco_promocional < produto.preco_venda)
+                else produto.preco_venda
+            )
+            subtotal = preco_efetivo * item_in.quantidade
             total_venda += subtotal
 
             stock_ant = produto.stock_atual
@@ -850,11 +952,16 @@ def realizar_venda(request, data: CriarVendaSchema):
                 "produto": produto,
                 "nome_produto": produto.nome,
                 "quantidade": item_in.quantidade,
-                "preco_unitario": produto.preco_venda,
+                "preco_unitario": preco_efetivo,
                 "subtotal": subtotal
             })
 
-        # 2. Somar taxa de entrega se for Delivery
+        # 2. Aplicar desconto global (se informado) e somar taxa de entrega (se Delivery)
+        desconto_val = max(Decimal('0.00'), Decimal(str(data.desconto or 0)))
+        if desconto_val > total_venda:
+            desconto_val = total_venda
+        total_venda = max(Decimal('0.00'), total_venda - desconto_val)
+
         tipo_entrega_val = (data.tipo_entrega or "BALCAO").upper()
         taxa_entrega_val = Decimal(str(data.taxa_entrega or 0)) if tipo_entrega_val == "DELIVERY" else Decimal('0.00')
         if taxa_entrega_val > 0:
@@ -892,6 +999,7 @@ def realizar_venda(request, data: CriarVendaSchema):
             sessao_caixa=sessao,
             operador=user,
             total=total_venda,
+            desconto=desconto_val,
             forma_pagamento=data.forma_pagamento,
             valor_dinheiro=v_dinheiro,
             valor_tpa=v_tpa,
@@ -1705,6 +1813,7 @@ def listar_marketplace_publico(request):
                 "id": p.id,
                 "nome": p.nome,
                 "preco_venda": float(p.preco_venda),
+                "preco_promocional": float(p.preco_promocional) if (p.preco_promocional and p.preco_promocional > 0 and p.preco_promocional < p.preco_venda) else None,
                 "stock_atual": p.stock_atual,
                 "imagem_url": p.imagem_url,
                 "video_url": p.video_url,
@@ -1751,6 +1860,7 @@ def obter_catalogo_publico(request, slug: str):
                 "id": p.id,
                 "nome": p.nome,
                 "preco_venda": float(p.preco_venda),
+                "preco_promocional": float(p.preco_promocional) if (p.preco_promocional and p.preco_promocional > 0 and p.preco_promocional < p.preco_venda) else None,
                 "stock_atual": p.stock_atual,
                 "disponivel": p.stock_atual > 0,
                 "imagem_url": p.imagem_url,

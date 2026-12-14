@@ -2,8 +2,22 @@
 import { ref, computed, onMounted } from 'vue'
 import axios from 'axios'
 import { analisarVideoUrl } from '../utils/toast'
+import RegistarLojaModal from './RegistarLojaModal.vue'
 
 const emit = defineEmits(['login-sucesso', 'conta-bloqueada'])
+
+const isRegistarLojaOpen = ref(false)
+
+const precoEfetivo = (prod) => {
+  return (prod.preco_promocional && prod.preco_promocional > 0 && prod.preco_promocional < prod.preco_venda)
+    ? prod.preco_promocional
+    : prod.preco_venda
+}
+
+const percentualDesconto = (prod) => {
+  if (!prod.preco_promocional || prod.preco_promocional >= prod.preco_venda) return 0
+  return Math.round(((prod.preco_venda - prod.preco_promocional) / prod.preco_venda) * 100)
+}
 
 const username = ref('')
 const password = ref('')
@@ -189,10 +203,10 @@ onMounted(() => {
 
         <button
           type="button"
-          @click="pedirTesteWhatsApp"
-          class="px-3.5 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500 text-emerald-400 hover:text-slate-950 border border-emerald-500/30 text-xs font-bold transition-all active:scale-95"
+          @click="isRegistarLojaOpen = true"
+          class="px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black transition-all active:scale-95 shadow-md shadow-emerald-500/20"
         >
-          💬 Teste Grátis
+          🚀 Criar Loja Grátis
         </button>
       </div>
     </header>
@@ -274,16 +288,23 @@ onMounted(() => {
               </button>
             </form>
 
-            <div class="mt-6 pt-5 border-t border-slate-800/80 text-center space-y-2.5">
+            <div class="mt-6 pt-5 border-t border-slate-800/80 text-center space-y-2">
               <p class="text-[11px] text-slate-400">
                 Ainda não usa o KumbuControl na sua loja?
               </p>
               <button
                 type="button"
-                @click="pedirTesteWhatsApp"
-                class="w-full py-2.5 bg-slate-950 hover:bg-slate-800 border border-slate-800 hover:border-emerald-500/30 text-slate-200 font-bold rounded-xl text-xs transition-all flex items-center justify-center gap-2"
+                @click="isRegistarLojaOpen = true"
+                class="w-full py-2.5 bg-emerald-500/15 hover:bg-emerald-500 border border-emerald-500/30 text-emerald-300 hover:text-slate-950 font-black rounded-xl text-xs transition-all flex items-center justify-center gap-2"
               >
-                <span>💬</span> Cadastrar Minha Loja (Teste Grátis)
+                <span>🚀</span> Criar Minha Loja Agora (14 Dias Grátis)
+              </button>
+              <button
+                type="button"
+                @click="pedirTesteWhatsApp"
+                class="w-full py-2 text-slate-400 hover:text-emerald-400 text-[11px] font-semibold transition-colors"
+              >
+                Ou falar primeiro no WhatsApp (+244 935 145 471) 💬
               </button>
             </div>
           </div>
@@ -453,6 +474,14 @@ onMounted(() => {
               🏪 {{ prod.loja_nome }}
             </a>
 
+            <!-- Badge Promoção -->
+            <span
+              v-if="percentualDesconto(prod) > 0"
+              class="absolute top-2 right-2 px-2 py-0.5 rounded-full bg-rose-600 text-white text-[9px] font-black shadow-lg"
+            >
+              -{{ percentualDesconto(prod) }}%
+            </span>
+
             <!-- Botão Play Vídeo -->
             <button
               v-if="prod.video_url"
@@ -474,8 +503,13 @@ onMounted(() => {
             </div>
 
             <div class="space-y-2">
-              <div class="text-sm font-black text-emerald-400">
-                {{ formatKz(prod.preco_venda) }}
+              <div class="flex items-baseline gap-1.5 flex-wrap">
+                <span class="text-sm font-black text-emerald-400">
+                  {{ formatKz(precoEfetivo(prod)) }}
+                </span>
+                <span v-if="percentualDesconto(prod) > 0" class="text-[10px] text-slate-500 line-through">
+                  {{ formatKz(prod.preco_venda) }}
+                </span>
               </div>
               <div class="flex items-center gap-1.5">
                 <button
@@ -566,6 +600,13 @@ onMounted(() => {
         </div>
       </div>
     </div>
+
+    <!-- Modal Auto-Registo de Nova Loja (14 Dias Grátis) -->
+    <RegistarLojaModal
+      :isOpen="isRegistarLojaOpen"
+      @close="isRegistarLojaOpen = false"
+      @registo-sucesso="u => emit('login-sucesso', u)"
+    />
 
   </div>
 </template>

@@ -13,6 +13,7 @@ const emit = defineEmits(['close', 'salvar-edicao'])
 
 const nome = ref('')
 const precoVenda = ref(0)
+const precoPromocional = ref(null)
 const precoCusto = ref(0)
 const stockMinimo = ref(5)
 const codigoBarras = ref('')
@@ -49,6 +50,7 @@ watch(() => props.produto, (novo) => {
   if (novo) {
     nome.value = novo.nome || ''
     precoVenda.value = novo.preco_venda || 0
+    precoPromocional.value = novo.preco_promocional || null
     precoCusto.value = novo.preco_custo || 0
     stockMinimo.value = novo.stock_minimo || 5
     codigoBarras.value = novo.codigo_barras || ''
@@ -72,6 +74,7 @@ const submeter = () => {
   emit('salvar-edicao', props.produto.id, {
     nome: nome.value.trim(),
     preco_venda: Number(precoVenda.value),
+    preco_promocional: precoPromocional.value ? Number(precoPromocional.value) : 0,
     preco_custo: Number(precoCusto.value || 0),
     stock_minimo: Number(stockMinimo.value || 5),
     codigo_barras: codigoBarras.value.trim() || null,
@@ -150,6 +153,17 @@ const submeter = () => {
               class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs font-bold text-slate-300 focus:outline-none focus:border-slate-600"
             />
           </div>
+        </div>
+
+        <!-- Preço Promocional (Opcional) -->
+        <div>
+          <label class="block text-xs font-bold text-rose-300 mb-1">🏷️ Preço Promocional (Kz - Opcional)</label>
+          <input
+            type="number"
+            v-model="precoPromocional"
+            placeholder="Deixe vazio para preço normal"
+            class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-xs font-bold text-rose-300 placeholder-slate-600 focus:outline-none focus:border-rose-500"
+          />
         </div>
 
         <!-- Margem Calculada -->

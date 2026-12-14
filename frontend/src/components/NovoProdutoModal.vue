@@ -16,6 +16,7 @@ const activeTab = ref('produto') // 'produto' ou 'categoria'
 const prodNome = ref('')
 const prodCategoriaId = ref('')
 const prodPrecoVenda = ref(null)
+const prodPrecoPromocional = ref(null)
 const prodPrecoCusto = ref(null)
 const prodStockAtual = ref(10)
 const prodStockMinimo = ref(5)
@@ -56,6 +57,7 @@ watch(() => props.isOpen, (newVal) => {
     prodNome.value = ''
     prodCategoriaId.value = props.categorias && props.categorias.length > 0 ? props.categorias[0].id : ''
     prodPrecoVenda.value = null
+    prodPrecoPromocional.value = null
     prodPrecoCusto.value = null
     prodStockAtual.value = 10
     prodStockMinimo.value = 5
@@ -80,6 +82,7 @@ const submeterProduto = () => {
     nome: prodNome.value.trim(),
     categoria_id: prodCategoriaId.value ? Number(prodCategoriaId.value) : null,
     preco_venda: Number(prodPrecoVenda.value),
+    preco_promocional: prodPrecoPromocional.value ? Number(prodPrecoPromocional.value) : null,
     preco_custo: prodPrecoCusto.value ? Number(prodPrecoCusto.value) : 0,
     stock_atual: Number(prodStockAtual.value || 0),
     stock_minimo: Number(prodStockMinimo.value || 5),
@@ -215,6 +218,18 @@ const submeterCategoria = () => {
               class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs text-slate-300 placeholder-slate-600 focus:outline-none focus:border-emerald-500"
             />
           </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-rose-300 mb-1">
+            🏷️ Preço Promocional (Kz) <span class="text-slate-500 text-[10px]">(Opcional — mostra selo % OFF no Catálogo)</span>
+          </label>
+          <input
+            type="number"
+            v-model="prodPrecoPromocional"
+            placeholder="Deixe vazio se não estiver em promoção"
+            class="w-full bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2 text-xs text-rose-300 font-bold placeholder-slate-600 focus:outline-none focus:border-rose-500"
+          />
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">

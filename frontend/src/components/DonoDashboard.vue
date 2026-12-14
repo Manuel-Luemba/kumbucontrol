@@ -49,6 +49,60 @@ const formatKz = (val) => {
   return Number(val || 0).toLocaleString('pt-AO') + ' Kz'
 }
 
+const exportarRelatorioPDF = () => {
+  const r = props.resumoDono
+  if (!r) {
+    toast.warning('Aguarde o carregamento do resumo financeiro.')
+    return
+  }
+  const win = window.open('', '_blank', 'width=900,height=700')
+  if (!win) {
+    toast.warning('Permita janelas pop-up no navegador para gerar o PDF.')
+    return
+  }
+  const topRows = (r.produtos_mais_vendidos_hoje || []).slice(0, 15).map(
+    (p, i) => `<tr><td>${i + 1}</td><td>${p.nome}</td><td>${p.categoria}</td><td style="text-align:center">${p.quantidade}</td><td style="text-align:right"><b>${formatKz(p.total_kz)}</b></td></tr>`
+  ).join('') || '<tr><td colspan="5" style="text-align:center;color:#64748b">Sem vendas neste período</td></tr>'
+
+  const html = `<!doctype html><html lang="pt-AO"><head><meta charset="utf-8"><title>Relatório Financeiro - ${r.empresa}</title>
+  <style>
+    body { font-family: Arial, sans-serif; color: #0f172a; padding: 28px; max-width: 820px; margin: auto; }
+    .top { display:flex; justify-content:space-between; border-bottom:2px solid #10b981; padding-bottom:12px; margin-bottom:20px; }
+    h1 { margin:0; font-size:20px; } .sub { color:#475569; font-size:12px; margin-top:4px; }
+    .grid { display:grid; grid-template-columns: repeat(4, 1fr); gap:10px; margin-bottom:20px; }
+    .card { border:1px solid #cbd5e1; border-radius:10px; padding:12px; background:#f8fafc; }
+    .card span { font-size:10px; text-transform:uppercase; color:#64748b; display:block; font-weight:bold; }
+    .card strong { font-size:16px; display:block; margin-top:4px; color:#0f172a; }
+    .green { color:#059669 !important; } .red { color:#dc2626 !important; }
+    table { width:100%; border-collapse:collapse; font-size:12px; margin-top:10px; }
+    th, td { border-bottom:1px solid #e2e8f0; padding:8px; text-align:left; }
+    th { background:#f1f5f9; font-size:11px; text-transform:uppercase; }
+    .footer { margin-top:28px; font-size:11px; color:#64748b; text-align:center; border-top:1px solid #e2e8f0; padding-top:10px; }
+  </style></head><body>
+    <div class="top">
+      <div><h1>📊 Relatório Financeiro — ${r.empresa}</h1><div class="sub">Período: <b>${(r.periodo || 'hoje').toUpperCase()}</b> • WhatsApp: ${r.telefone_dono || '-'}</div></div>
+      <div style="text-align:right;font-size:11px;color:#475569">Gerado em:<br><b>${new Date().toLocaleString('pt-AO')}</b></div>
+    </div>
+    <div class="grid">
+      <div class="card"><span>Faturação Total</span><strong class="green">${formatKz(r.total_faturado_hoje)}</strong></div>
+      <div class="card"><span>Lucro Bruto</span><strong>${formatKz(r.lucro_estimado_hoje)}</strong></div>
+      <div class="card"><span>Despesas Fixas</span><strong class="red">-${formatKz(r.total_despesas_fixas)}</strong></div>
+      <div class="card"><span>Lucro Líquido Real</span><strong class="${(r.lucro_liquido || 0) >= 0 ? 'green' : 'red'}">${formatKz(r.lucro_liquido)}</strong></div>
+    </div>
+    <div class="grid" style="grid-template-columns: repeat(3, 1fr);">
+      <div class="card"><span>Vendas Concluídas</span><strong>${r.total_vendas_hoje || 0}</strong></div>
+      <div class="card"><span>Saídas de Caixa</span><strong>${formatKz(r.total_sangrias_hoje)}</strong></div>
+      <div class="card"><span>Fiado em Aberto</span><strong>${formatKz(r.total_fiado_aberto)}</strong></div>
+    </div>
+    <h3 style="font-size:14px;margin-top:20px;">📦 Artigos Mais Vendidos</h3>
+    <table><thead><tr><th>#</th><th>Produto</th><th>Categoria</th><th style="text-align:center">Qtd</th><th style="text-align:right">Total</th></tr></thead><tbody>${topRows}</tbody></table>
+    <div class="footer">Emitido por <b>KumbuControl Angola</b> — Gestão Comercial & Controlo de Caixa Anti-Roubo</div>
+    <script>window.onload = () => { window.print(); }<\/script>
+  </body></html>`
+  win.document.write(html)
+  win.document.close()
+}
+
 // Redefinir Senha de Operador
 const operadorSelecionadoParaSenha = ref(null)
 const novaSenhaInput = ref('')
@@ -141,13 +195,21 @@ const exportarResumoDia = () => {
         </p>
       </div>
 
-      <div class="flex items-center gap-2">
+      <div class="flex items-center gap-2 flex-wrap">
+        <button 
+          @click="exportarRelatorioPDF" 
+          class="px-3.5 py-2 bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white text-xs font-bold rounded-xl transition-all border border-rose-500/30 flex items-center gap-1.5 active:scale-95"
+          title="Gerar Relatório Executivo em PDF pronto para imprimir"
+        >
+          <span>📄</span> Relatório PDF
+        </button>
+
         <button 
           @click="exportarResumoDia" 
           class="px-3.5 py-2 bg-emerald-600/20 hover:bg-emerald-600 text-emerald-400 hover:text-slate-950 text-xs font-bold rounded-xl transition-all border border-emerald-500/30 flex items-center gap-1.5 active:scale-95"
           title="Descarregar relatório de vendas de hoje em formato Excel"
         >
-          <span>📥</span> Exportar Resumo (CSV)
+          <span>📥</span> Excel (CSV)
         </button>
 
         <button 

@@ -24,6 +24,7 @@ class Produto(models.Model):
     video_url = models.TextField(blank=True, null=True, verbose_name="Vídeo do Produto (Link Reels/TikTok/YouTube/MP4 ou Upload curto)")
     preco_custo = models.DecimalField(max_digits=12, decimal_places=2, default=0.00, verbose_name="Preço de Custo (Kz)")
     preco_venda = models.DecimalField(max_digits=12, decimal_places=2, verbose_name="Preço de Venda (Kz)")
+    preco_promocional = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True, verbose_name="Preço Promocional (Kz - Opcional)")
     stock_atual = models.IntegerField(default=0, verbose_name="Stock Atual")
     stock_minimo = models.IntegerField(default=5, verbose_name="Stock Mínimo de Alerta")
     ativo = models.BooleanField(default=True)

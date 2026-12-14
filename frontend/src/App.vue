@@ -1,5 +1,5 @@
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, watch, onMounted } from 'vue'
 import axios from 'axios'
 
 import Navbar from './components/Navbar.vue'
@@ -33,9 +33,10 @@ const detetarSlugCatalogo = () => {
 }
 const catalogoPublicoSlug = ref(detetarSlugCatalogo())
 
-// Estado de Conta Expirada / Suspensa
+// Estado de Conta Expirada / Suspensa e Rede Offline
 const contaBloqueadaInfo = ref(null)
 const periodoDashboard = ref('hoje')
+const semInternet = ref(typeof navigator !== 'undefined' ? !navigator.onLine : false)
 
 // Sessão do Utilizador
 const usuarioLogado = ref(null)
@@ -144,6 +145,25 @@ const mudarPeriodoDashboard = async (novoPeriodo) => {
 }
 
 onMounted(() => {
+  // Monitorar ligação à internet para proteger o balcão
+  window.addEventListener('online', () => {
+    semInternet.value = false
+    toast.success('Ligação à internet restabelecida!')
+  })
+  window.addEventListener('offline', () => {
+    semInternet.value = true
+    toast.warning('Sem ligação à internet. O carrinho atual foi guardado em segurança!', 6000)
+  })
+
+  // Restaurar carrinho salvo caso a página tenha recarregado durante queda de rede
+  try {
+    const savedCart = localStorage.getItem('kumbu_cart_backup')
+    if (savedCart) {
+      const parsed = JSON.parse(savedCart)
+      if (Array.isArray(parsed) && parsed.length > 0) carrinho.value = parsed
+    }
+  } catch (e) {}
+
   if (catalogoPublicoSlug.value) return
   inicializarSessao()
   if (usuarioLogado.value) {
@@ -159,6 +179,16 @@ onMounted(() => {
     }
   })
 })
+
+watch(carrinho, (novo) => {
+  try {
+    if (novo && novo.length > 0) {
+      localStorage.setItem('kumbu_cart_backup', JSON.stringify(novo))
+    } else {
+      localStorage.removeItem('kumbu_cart_backup')
+    }
+  } catch (e) {}
+}, { deep: true })
 
 const emModoSuporte = ref(Boolean(localStorage.getItem('kumbu_admin_backup_token')))
 
@@ -263,6 +293,7 @@ const finalizarVenda = async (dadosOuForma) => {
 
     const payload = typeof dadosOuForma === 'object' ? {
       forma_pagamento: dadosOuForma.forma_pagamento,
+      desconto: dadosOuForma.desconto || 0,
       valor_dinheiro: dadosOuForma.valor_dinheiro,
       valor_tpa: dadosOuForma.valor_tpa,
       valor_entregue: dadosOuForma.valor_entregue,
@@ -600,6 +631,14 @@ const estenderTesteEmpresa = async (empresaId, dias) => {
 
   <!-- APLICAÇÃO PRINCIPAL (SE ESTIVER AUTENTICADO) -->
   <div v-else class="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans">
+
+    <!-- Aviso de Queda de Internet -->
+    <div
+      v-if="semInternet"
+      class="bg-amber-500 text-slate-950 px-4 py-1.5 text-center text-xs font-black flex items-center justify-center gap-2 z-50"
+    >
+      <span>📶</span> Sem ligação à internet — o teu carrinho está protegido localmente. Aguarda a rede voltar para concluir a venda.
+    </div>
 
     <!-- Barra Fixa de Modo Suporte (Quando SuperAdmin está a aceder à conta de uma loja cliente) -->
     <div

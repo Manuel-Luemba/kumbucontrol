@@ -65,6 +65,7 @@ class Venda(models.Model):
     operador = models.ForeignKey(User, on_delete=models.CASCADE, related_name='vendas')
     
     total = models.DecimalField(max_digits=12, decimal_places=2, verbose_name="Total da Venda (Kz)")
+    desconto = models.DecimalField(max_digits=12, decimal_places=2, default=0.00, verbose_name="Desconto Aplicado (Kz)")
     forma_pagamento = models.CharField(max_length=20, choices=FORMA_PAGAMENTO_CHOICES, default='DINHEIRO')
     
     # Detalhes para Pagamento Misto ou Troco

@@ -37,6 +37,17 @@ const ehVideoNativo = (url) => {
 
 const formatKz = (val) => Number(val || 0).toLocaleString('pt-AO') + ' Kz'
 
+const precoEfetivo = (prod) => {
+  return (prod.preco_promocional && prod.preco_promocional > 0 && prod.preco_promocional < prod.preco_venda)
+    ? prod.preco_promocional
+    : prod.preco_venda
+}
+
+const percentualDesconto = (prod) => {
+  if (!prod.preco_promocional || prod.preco_promocional >= prod.preco_venda) return 0
+  return Math.round(((prod.preco_venda - prod.preco_promocional) / prod.preco_venda) * 100)
+}
+
 const carregarCatalogo = async () => {
   try {
     loading.value = true
@@ -85,7 +96,7 @@ const alterarQtd = (prodId, delta) => {
 }
 
 const totalItens = computed(() => carrinho.value.reduce((acc, i) => acc + i.qtd, 0))
-const totalValor = computed(() => carrinho.value.reduce((acc, i) => acc + (i.produto.preco_venda * i.qtd), 0))
+const totalValor = computed(() => carrinho.value.reduce((acc, i) => acc + (precoEfetivo(i.produto) * i.qtd), 0))
 
 const enviarPedidoWhatsApp = () => {
   if (!loja.value || carrinho.value.length === 0) return
@@ -93,7 +104,7 @@ const enviarPedidoWhatsApp = () => {
   const telFinal = telLimpo.startsWith('244') ? telLimpo : `244${telLimpo}`
 
   const linhasItens = carrinho.value.map(
-    i => `• ${i.qtd}x *${i.produto.nome}* — ${formatKz(i.produto.preco_venda * i.qtd)}`
+    i => `• ${i.qtd}x *${i.produto.nome}* — ${formatKz(precoEfetivo(i.produto) * i.qtd)}`
   ).join('\n')
 
   const entregaTxt = tipoPedido.value === 'ENTREGA'
@@ -235,6 +246,13 @@ onMounted(carregarCatalogo)
                 {{ prod.disponivel ? `${prod.stock_atual} un disponíveis` : 'Esgotado' }}
               </span>
 
+              <span
+                v-if="percentualDesconto(prod) > 0"
+                class="absolute top-2 right-2 px-2 py-0.5 rounded-full bg-rose-600 text-white text-[9px] font-black shadow-lg"
+              >
+                -{{ percentualDesconto(prod) }}% OFF
+              </span>
+
               <!-- Botão Play Vídeo Anúncio -->
               <button
                 v-if="prod.video_url"
@@ -255,8 +273,13 @@ onMounted(carregarCatalogo)
               </div>
 
               <div class="space-y-2 pt-1">
-                <div class="text-sm font-black text-emerald-400">
-                  {{ formatKz(prod.preco_venda) }}
+                <div class="flex items-baseline gap-1.5 flex-wrap">
+                  <span class="text-sm font-black text-emerald-400">
+                    {{ formatKz(precoEfetivo(prod)) }}
+                  </span>
+                  <span v-if="percentualDesconto(prod) > 0" class="text-[10px] text-slate-500 line-through">
+                    {{ formatKz(prod.preco_venda) }}
+                  </span>
                 </div>
                 <button
                   @click="adicionarAoCarrinho(prod)"
