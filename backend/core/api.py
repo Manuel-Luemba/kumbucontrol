@@ -22,7 +22,7 @@ auth_bearer = AuthBearer()
 
 api = NinjaAPI(
     title="KumbuControl API",
-    version="3.1.0",
+    version="3.2.0",
     description="Sistema Multi-tenant de Controlo de Caixa, Anti-Roubo, Gestão de Stock e Social Commerce para Angola"
 )
 
@@ -30,7 +30,7 @@ api = NinjaAPI(
 def health_check(request):
     return {
         "status": "online",
-        "versao": "3.1.0",
+        "versao": "3.2.0",
         "servidor_tempo": timezone.now().isoformat()
     }
 
@@ -1661,6 +1661,63 @@ def meta_webhook_receiver(request):
 # -------------------------------------------------------------
 # ROTAS: CATÁLOGO ONLINE PÚBLICO (LINK NA BIO - SEM AUTH)
 # -------------------------------------------------------------
+
+@api.get("/marketplace", tags=["Catálogo Público"])
+def listar_marketplace_publico(request):
+    """Vitrine pública da página inicial: lista lojas ativas e produtos em destaque (sem login)"""
+    empresas = Empresa.objects.filter(ativo=True, catalogo_publico_ativo=True).order_by("-id")
+    lojas_out = []
+    empresas_ids = []
+
+    for emp in empresas:
+        if not emp.slug:
+            emp.save()
+        total_prods = Produto.objects.filter(empresa=emp, ativo=True, stock_atual__gt=0).count()
+        empresas_ids.append(emp.id)
+        lojas_out.append({
+            "id": emp.id,
+            "nome": emp.nome,
+            "slug": emp.slug,
+            "endereco": emp.endereco or "Luanda, Angola",
+            "instagram_username": emp.instagram_username or "",
+            "telefone_whatsapp": emp.telefone_dono or "",
+            "total_produtos": total_prods
+        })
+
+    # Produtos disponíveis em stock das lojas ativas (prioriza quem tem foto/vídeo e mais recentes)
+    produtos_qs = Produto.objects.filter(
+        empresa_id__in=empresas_ids,
+        ativo=True,
+        stock_atual__gt=0
+    ).select_related("empresa", "categoria").order_by("-id")[:60]
+
+    # Ordenar colocando produtos com foto ou vídeo primeiro para a vitrine ficar linda
+    produtos_ordenados = sorted(
+        list(produtos_qs),
+        key=lambda p: (1 if (p.video_url or p.imagem_url) else 0, p.id),
+        reverse=True
+    )[:24]
+
+    return {
+        "lojas": lojas_out,
+        "produtos": [
+            {
+                "id": p.id,
+                "nome": p.nome,
+                "preco_venda": float(p.preco_venda),
+                "stock_atual": p.stock_atual,
+                "imagem_url": p.imagem_url,
+                "video_url": p.video_url,
+                "categoria_nome": p.categoria.nome if p.categoria else "Geral",
+                "loja_id": p.empresa.id,
+                "loja_nome": p.empresa.nome,
+                "loja_slug": p.empresa.slug,
+                "loja_whatsapp": p.empresa.telefone_dono or "",
+                "loja_endereco": p.empresa.endereco or "Luanda"
+            }
+            for p in produtos_ordenados
+        ]
+    }
 
 @api.get("/catalogo/{slug}", tags=["Catálogo Público"])
 def obter_catalogo_publico(request, slug: str):
