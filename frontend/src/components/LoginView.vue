@@ -432,7 +432,23 @@ onMounted(() => {
         </div>
       </div>
 
-      <!-- Sem Produtos -->
+      <!-- Sem Produtos Anunciados na Vitrine -->
+      <div v-else-if="produtosPublicos.length === 0" class="bg-slate-900/60 border border-slate-800 rounded-3xl p-8 text-center space-y-3">
+        <div class="text-3xl">🌟</div>
+        <h3 class="text-sm font-black text-white">Espaço Reservado para Produtos em Destaque das Lojas</h3>
+        <p class="text-xs text-slate-400 max-w-md mx-auto leading-relaxed">
+          Cada loja decide livremente quais artigos quer anunciar aqui (desligado por defeito para total privacidade). Crie a sua loja grátis e ative <strong>"🌟 Anunciar na Vitrine Principal"</strong> nos seus melhores produtos!
+        </p>
+        <button
+          type="button"
+          @click="isRegistarLojaOpen = true"
+          class="px-5 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black rounded-xl text-xs transition-all active:scale-95"
+        >
+          🚀 Anunciar a Minha Loja (14 Dias Grátis)
+        </button>
+      </div>
+
+      <!-- Pesquisa sem correspondência -->
       <div v-else-if="produtosVitrineFiltrados.length === 0" class="bg-slate-900/50 border border-slate-800 rounded-2xl py-12 text-center text-xs text-slate-400">
         Nenhum produto encontrado com esta pesquisa. Experimente selecionar "Todas as Lojas".
       </div>

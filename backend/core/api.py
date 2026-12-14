@@ -100,6 +100,7 @@ class ProdutoSchema(Schema):
     codigo_barras: Optional[str] = None
     imagem_url: Optional[str] = None
     video_url: Optional[str] = None
+    destaque_vitrine: bool = False
     categoria_id: Optional[int] = None
     categoria_nome: Optional[str] = None
 
@@ -113,6 +114,7 @@ class CriarProdutoSchema(Schema):
     codigo_barras: Optional[str] = None
     imagem_url: Optional[str] = None
     video_url: Optional[str] = None
+    destaque_vitrine: Optional[bool] = False
     categoria_id: Optional[int] = None
 
 class AjustarStockSchema(Schema):
@@ -153,6 +155,7 @@ class EditarProdutoSchema(Schema):
     codigo_barras: Optional[str] = None
     imagem_url: Optional[str] = None
     video_url: Optional[str] = None
+    destaque_vitrine: Optional[bool] = None
     categoria_id: Optional[int] = None
     ativo: Optional[bool] = None
 
@@ -598,6 +601,7 @@ def listar_produtos(request):
             "codigo_barras": p.codigo_barras,
             "imagem_url": p.imagem_url,
             "video_url": p.video_url,
+            "destaque_vitrine": bool(p.destaque_vitrine),
             "categoria_id": p.categoria_id,
             "categoria_nome": p.categoria.nome if p.categoria else "Geral"
         }
@@ -623,7 +627,8 @@ def criar_produto(request, data: CriarProdutoSchema):
             stock_minimo=data.stock_minimo or 5,
             codigo_barras=data.codigo_barras.strip() if data.codigo_barras else None,
             imagem_url=data.imagem_url.strip() if data.imagem_url else None,
-            video_url=data.video_url.strip() if data.video_url else None
+            video_url=data.video_url.strip() if data.video_url else None,
+            destaque_vitrine=bool(data.destaque_vitrine)
         )
 
         if data.stock_atual > 0:
@@ -698,6 +703,8 @@ def editar_produto(request, produto_id: int, data: EditarProdutoSchema):
         produto.imagem_url = data.imagem_url.strip() or None
     if data.video_url is not None:
         produto.video_url = data.video_url.strip() or None
+    if data.destaque_vitrine is not None:
+        produto.destaque_vitrine = bool(data.destaque_vitrine)
     if data.categoria_id is not None:
         cat = Categoria.objects.filter(id=data.categoria_id, empresa=empresa).first()
         produto.categoria = cat
@@ -1772,7 +1779,7 @@ def meta_webhook_receiver(request):
 
 @api.get("/marketplace", tags=["Catálogo Público"])
 def listar_marketplace_publico(request):
-    """Vitrine pública da página inicial: lista lojas ativas e produtos em destaque (sem login)"""
+    """Vitrine pública da página inicial: lista APENAS produtos explicitamente marcados com destaque_vitrine=True"""
     empresas = Empresa.objects.filter(ativo=True, catalogo_publico_ativo=True).order_by("-id")
     lojas_out = []
     empresas_ids = []
@@ -1780,23 +1787,30 @@ def listar_marketplace_publico(request):
     for emp in empresas:
         if not emp.slug:
             emp.save()
-        total_prods = Produto.objects.filter(empresa=emp, ativo=True, stock_atual__gt=0).count()
-        empresas_ids.append(emp.id)
-        lojas_out.append({
-            "id": emp.id,
-            "nome": emp.nome,
-            "slug": emp.slug,
-            "endereco": emp.endereco or "Luanda, Angola",
-            "instagram_username": emp.instagram_username or "",
-            "telefone_whatsapp": emp.telefone_dono or "",
-            "total_produtos": total_prods
-        })
+        total_destaques = Produto.objects.filter(
+            empresa=emp,
+            ativo=True,
+            stock_atual__gt=0,
+            destaque_vitrine=True
+        ).count()
+        if total_destaques > 0:
+            empresas_ids.append(emp.id)
+            lojas_out.append({
+                "id": emp.id,
+                "nome": emp.nome,
+                "slug": emp.slug,
+                "endereco": emp.endereco or "Luanda, Angola",
+                "instagram_username": emp.instagram_username or "",
+                "telefone_whatsapp": emp.telefone_dono or "",
+                "total_produtos": total_destaques
+            })
 
-    # Produtos disponíveis em stock das lojas ativas (prioriza quem tem foto/vídeo e mais recentes)
+    # Apenas produtos explicitamente anunciados para a vitrine principal (opt-in)
     produtos_qs = Produto.objects.filter(
         empresa_id__in=empresas_ids,
         ativo=True,
-        stock_atual__gt=0
+        stock_atual__gt=0,
+        destaque_vitrine=True
     ).select_related("empresa", "categoria").order_by("-id")[:60]
 
     # Ordenar colocando produtos com foto ou vídeo primeiro para a vitrine ficar linda

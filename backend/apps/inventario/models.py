@@ -27,6 +27,7 @@ class Produto(models.Model):
     preco_promocional = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True, verbose_name="Preço Promocional (Kz - Opcional)")
     stock_atual = models.IntegerField(default=0, verbose_name="Stock Atual")
     stock_minimo = models.IntegerField(default=5, verbose_name="Stock Mínimo de Alerta")
+    destaque_vitrine = models.BooleanField(default=False, verbose_name="Anunciar na Vitrine Principal do KumbuControl")
     ativo = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

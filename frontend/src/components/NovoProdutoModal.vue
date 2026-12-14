@@ -23,6 +23,7 @@ const prodStockMinimo = ref(5)
 const prodCodigoBarras = ref('')
 const prodImagemUrl = ref('')
 const prodVideoUrl = ref('')
+const prodDestaqueVitrine = ref(false)
 
 const onSelecionarFoto = async (e) => {
   const file = e.target.files?.[0]
@@ -64,6 +65,7 @@ watch(() => props.isOpen, (newVal) => {
     prodCodigoBarras.value = ''
     prodImagemUrl.value = ''
     prodVideoUrl.value = ''
+    prodDestaqueVitrine.value = false
   }
 })
 
@@ -88,7 +90,8 @@ const submeterProduto = () => {
     stock_minimo: Number(prodStockMinimo.value || 5),
     codigo_barras: prodCodigoBarras.value.trim() || null,
     imagem_url: prodImagemUrl.value || null,
-    video_url: prodVideoUrl.value.trim() || null
+    video_url: prodVideoUrl.value.trim() || null,
+    destaque_vitrine: Boolean(prodDestaqueVitrine.value)
   })
 }
 
@@ -300,6 +303,23 @@ const submeterCategoria = () => {
           </div>
         </div>
 
+        <!-- Opção Opt-in: Anunciar na Vitrine Principal do KumbuControl (Por defeito: NÃO) -->
+        <label class="flex items-center justify-between gap-3 bg-slate-950 border border-slate-800 hover:border-amber-500/40 rounded-2xl p-3 cursor-pointer transition-all">
+          <div>
+            <div class="text-xs font-bold text-amber-300 flex items-center gap-1.5">
+              <span>🌟</span> Anunciar na Vitrine Principal do KumbuControl
+            </div>
+            <p class="text-[10px] text-slate-400 mt-0.5">
+              Desligado por defeito. Ative apenas nos artigos que deseja destacar publicamente na página inicial.
+            </p>
+          </div>
+          <input
+            type="checkbox"
+            v-model="prodDestaqueVitrine"
+            class="w-4 h-4 accent-amber-400 rounded shrink-0"
+          />
+        </label>
+
         <p v-if="erro" class="text-xs text-rose-400 font-semibold">
           {{ erro }}
         </p>
@@ -400,6 +420,23 @@ const submeterCategoria = () => {
             <span>✓</span> Vídeo curto carregado e pronto para o anúncio!
           </div>
         </div>
+
+        <!-- Opção Opt-in: Anunciar na Vitrine Principal do KumbuControl (Por defeito: NÃO) -->
+        <label class="flex items-center justify-between gap-3 bg-slate-950 border border-slate-800 hover:border-amber-500/40 rounded-2xl p-3 cursor-pointer transition-all">
+          <div>
+            <div class="text-xs font-bold text-amber-300 flex items-center gap-1.5">
+              <span>🌟</span> Anunciar na Vitrine Principal do KumbuControl
+            </div>
+            <p class="text-[10px] text-slate-400 mt-0.5">
+              Desligado por defeito. Ative apenas nos artigos que deseja destacar publicamente na página inicial.
+            </p>
+          </div>
+          <input
+            type="checkbox"
+            v-model="prodDestaqueVitrine"
+            class="w-4 h-4 accent-amber-400 rounded shrink-0"
+          />
+        </label>
 
         <p v-if="erro" class="text-xs text-rose-400 font-semibold">
           {{ erro }}

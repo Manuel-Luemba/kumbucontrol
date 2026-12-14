@@ -19,6 +19,7 @@ const stockMinimo = ref(5)
 const codigoBarras = ref('')
 const imagemUrl = ref('')
 const videoUrl = ref('')
+const destaqueVitrine = ref(false)
 const erro = ref('')
 
 const onSelecionarFoto = async (e) => {
@@ -56,6 +57,7 @@ watch(() => props.produto, (novo) => {
     codigoBarras.value = novo.codigo_barras || ''
     imagemUrl.value = novo.imagem_url || ''
     videoUrl.value = novo.video_url || ''
+    destaqueVitrine.value = Boolean(novo.destaque_vitrine)
     erro.value = ''
   }
 }, { immediate: true })
@@ -79,7 +81,8 @@ const submeter = () => {
     stock_minimo: Number(stockMinimo.value || 5),
     codigo_barras: codigoBarras.value.trim() || null,
     imagem_url: imagemUrl.value || '',
-    video_url: videoUrl.value.trim() || ''
+    video_url: videoUrl.value.trim() || '',
+    destaque_vitrine: Boolean(destaqueVitrine.value)
   })
 }
 </script>
@@ -242,6 +245,23 @@ const submeter = () => {
             <span>✓</span> Vídeo curto anexado a este produto!
           </div>
         </div>
+
+        <!-- Opção Opt-in: Anunciar na Vitrine Principal do KumbuControl -->
+        <label class="flex items-center justify-between gap-3 bg-slate-950 border border-slate-800 hover:border-amber-500/40 rounded-2xl p-3 cursor-pointer transition-all">
+          <div>
+            <div class="text-xs font-bold text-amber-300 flex items-center gap-1.5">
+              <span>🌟</span> Anunciar na Vitrine Principal
+            </div>
+            <p class="text-[10px] text-slate-400 mt-0.5">
+              Quando ativo, este produto aparece em destaque na página inicial do KumbuControl.
+            </p>
+          </div>
+          <input
+            type="checkbox"
+            v-model="destaqueVitrine"
+            class="w-4 h-4 accent-amber-400 rounded shrink-0"
+          />
+        </label>
 
         <!-- Botões -->
         <div class="pt-3 border-t border-slate-800 flex items-center justify-end gap-2.5">
